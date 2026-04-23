@@ -10,6 +10,7 @@
  */
 import { FC, Fragment, useState } from "react";
 import Pageheader from "../../components/common/page-header/pageheader";
+import { getRowNumber, TABLE_NO_CELL_CLASS, TABLE_NO_HEADER_CLASS } from "../../lib/tableNumbering";
 
 type Period = "today" | "week" | "month" | "quarter";
 
@@ -178,6 +179,7 @@ const PerformanceTracking: FC = () => {
             <table className="fk-table min-w-full">
               <thead>
                 <tr>
+                  <th className={TABLE_NO_HEADER_CLASS}>No.</th>
                   {["Rank","Agent","Type","Score","TXN Count","Volume","Vol Bar","Float Util","Last TXN","Flags"].map(h => (
                     <th key={h}>{h}</th>
                   ))}
@@ -186,7 +188,7 @@ const PerformanceTracking: FC = () => {
               <tbody>
                 {visible.length === 0 ? (
                   <tr>
-                    <td colSpan={10}>
+                    <td colSpan={11}>
                       <div className="text-center py-16 text-[#9CA3AF]">
                         <i className="bx bx-inbox text-5xl mb-3 block"></i>
                         <p className="text-sm">No records found</p>
@@ -194,7 +196,7 @@ const PerformanceTracking: FC = () => {
                     </td>
                   </tr>
                 ) : (
-                  visible.map((a) => {
+                  visible.map((a, index) => {
                     const isDormant  = a.daysInactive >= 7;
                     const isAtRisk   = a.score < 40 && !isDormant;
                     const isTop      = a.rank === 1;
@@ -208,6 +210,7 @@ const PerformanceTracking: FC = () => {
                           isAtRisk  ? "bg-orange-50/60 dark:bg-orange-900/10" : ""
                         }
                       >
+                        <td className={TABLE_NO_CELL_CLASS}>{getRowNumber(index, 1, visible.length || 1)}</td>
                         <td className="font-bold text-[#374151]">
                           {RANK_MEDALS[a.rank] ?? `#${a.rank}`}
                         </td>

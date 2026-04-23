@@ -19,6 +19,7 @@
  */
 import { FC, Fragment, useState, useMemo, useCallback, useEffect } from "react";
 import Pageheader from "../../components/common/page-header/pageheader";
+import { getRowNumber, TABLE_NO_CELL_CLASS, TABLE_NO_HEADER_CLASS } from "../../lib/tableNumbering";
 
 type OpTab     = "cash-in" | "cash-out" | "transactions";
 type TxnType   = "all" | "cash-in" | "cash-out";
@@ -496,6 +497,7 @@ const AgentOperations: FC = () => {
                       <table className="fk-table min-w-full">
                         <thead>
                           <tr>
+                            <th className={TABLE_NO_HEADER_CLASS}>No.</th>
                             {["Ref No.", "Type", "Amount", "Customer Phone", "Date & Time", "Status"].map(h => (
                               <th key={h}>{h}</th>
                             ))}
@@ -504,7 +506,7 @@ const AgentOperations: FC = () => {
                         <tbody>
                           {visible.length === 0 ? (
                             <tr>
-                              <td colSpan={6}>
+                              <td colSpan={7}>
                                 <div className="flex flex-col items-center justify-center py-16 gap-2 text-[#9CA3AF]">
                                   <i className="bx bx-transfer-alt text-4xl"></i>
                                   <p className="text-sm">No transactions yet</p>
@@ -512,8 +514,9 @@ const AgentOperations: FC = () => {
                               </td>
                             </tr>
                           ) : (
-                            visible.map((t) => (
+                            visible.map((t, index) => (
                               <tr key={t.id}>
+                                <td className={TABLE_NO_CELL_CLASS}>{getRowNumber(index, 1, visible.length || 1)}</td>
                                 <td className="font-mono text-[#9CA3AF] whitespace-nowrap">{t.id}</td>
                                 <td className="whitespace-nowrap">
                                   <span className={`fk-badge ${

@@ -10,6 +10,7 @@
  */
 import { FC, Fragment, useEffect, useState, useCallback } from "react";
 import Pageheader from "../../components/common/page-header/pageheader";
+import { getRowNumber, TABLE_NO_CELL_CLASS, TABLE_NO_HEADER_CLASS } from "../../lib/tableNumbering";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 interface SubAgent {
@@ -181,14 +182,16 @@ const SubAgents: FC = () => {
               <table className="w-full text-sm">
                 <thead>
                   <tr className="bg-gray-50 dark:bg-zinc-800 border-b border-gray-100 dark:border-zinc-700">
+                    <th className={TABLE_NO_HEADER_CLASS}>No.</th>
                     {["Agent","Phone","Float Balance","Cash In (Total)","Cash Out (Total)","Last Activity","Status",""].map(h => (
                       <th key={h} className="px-4 py-3 text-left text-xs font-semibold text-gray-500 dark:text-zinc-400 uppercase tracking-wide whitespace-nowrap">{h}</th>
                     ))}
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-gray-50 dark:divide-zinc-800">
-                  {visible.map(a => (
+                  {visible.map((a, index) => (
                     <tr key={a.id} className="hover:bg-gray-50 dark:hover:bg-zinc-800/50 transition">
+                      <td className={TABLE_NO_CELL_CLASS}>{getRowNumber(index, 1, visible.length || 1)}</td>
                       {/* Name + ID */}
                       <td className="px-4 py-3">
                         <p className="font-medium text-gray-900 dark:text-white whitespace-nowrap">{a.name}</p>

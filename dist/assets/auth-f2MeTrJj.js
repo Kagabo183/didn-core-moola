@@ -1,1 +1,0 @@
-import{b as r,r as s,j as t,A as a,P as o,s as i,O as n}from"./index-C_3tNcVR.js";import"./preline-CaInYyPY.js";const d=()=>{const e=r();return s.useEffect(()=>{window.HSStaticMethods.autoInit()},[e.pathname]),t.jsx(s.Fragment,{children:t.jsx(a,{children:t.jsx(o,{store:i,children:t.jsx(n,{})})})})};export{d as default};

@@ -9,6 +9,7 @@
  */
 import { FC, Fragment, useState } from "react";
 import Pageheader from "../../components/common/page-header/pageheader";
+import { getRowNumber, TABLE_NO_CELL_CLASS, TABLE_NO_HEADER_CLASS } from "../../lib/tableNumbering";
 
 type IssueSeverity = "critical" | "high" | "medium" | "low";
 type IssueStatus   = "detected" | "assigned" | "investigating" | "resolved";
@@ -303,6 +304,25 @@ const IssueManagement: FC = () => {
                 {isOpen && (
                   <div className="overflow-x-auto">
                     <table className="min-w-full">
+                      <thead>
+                        <tr>
+                          <th className={`px-4 py-3 text-left ${TABLE_NO_HEADER_CLASS}`}>No.</th>
+                          {[
+                            "Issue ID",
+                            "Agent",
+                            "Type",
+                            "Source",
+                            "Created",
+                            "SLA",
+                            "Status",
+                            "Actions",
+                          ].map((h) => (
+                            <th key={h} className="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase tracking-wide whitespace-nowrap">
+                              {h}
+                            </th>
+                          ))}
+                        </tr>
+                      </thead>
                       {group.map((issue, idx) => (
                         <tbody key={issue.id}>
                           <tr
@@ -312,6 +332,7 @@ const IssueManagement: FC = () => {
                             }`}
                             onClick={() => setSelected(issue)}
                           >
+                            <td className={TABLE_NO_CELL_CLASS}>{getRowNumber(filteredIssues.findIndex(i => i.id === issue.id), 1, filteredIssues.length || 1)}</td>
                             <td className="px-4 py-3 text-xs font-mono text-gray-500 whitespace-nowrap w-20">{issue.id}</td>
                             <td className="px-4 py-3 whitespace-nowrap">
                               <p className="text-xs font-semibold text-gray-800 dark:text-zinc-200">{issue.agentName}</p>

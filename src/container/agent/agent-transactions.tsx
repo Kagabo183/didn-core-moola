@@ -1,6 +1,7 @@
 import { FC, Fragment, useEffect, useState, useCallback, useMemo } from "react";
 import Pageheader from "../../components/common/page-header/pageheader";
 import jsPDF from "jspdf";
+import { getRowNumber, TABLE_NO_CELL_CLASS, TABLE_NO_HEADER_CLASS } from "../../lib/tableNumbering";
 
 interface Txn {
   id:            string;
@@ -329,14 +330,16 @@ const AgentTransactions: FC = () => {
                 <table className="w-full text-sm">
                   <thead>
                     <tr className="border-b border-gray-100 dark:border-zinc-700">
+                      <th className={TABLE_NO_HEADER_CLASS}>No.</th>
                       {["Ref No.", "Type", "Amount", "Customer", "Date", "Time", "Status"].map(h => (
                         <th key={h} className="px-4 py-3 text-left text-xs font-semibold text-gray-500 dark:text-zinc-400 uppercase tracking-wide whitespace-nowrap">{h}</th>
                       ))}
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-gray-50 dark:divide-zinc-800">
-                    {visible.slice(0, 100).map(t => (
+                    {visible.slice(0, 100).map((t, index) => (
                       <tr key={t.id} className="hover:bg-gray-50 dark:hover:bg-zinc-800/50 transition">
+                        <td className={TABLE_NO_CELL_CLASS}>{getRowNumber(index, 1, Math.min(visible.length, 100) || 1)}</td>
                         <td className="px-4 py-3 font-mono text-xs text-gray-400 dark:text-zinc-500 whitespace-nowrap">{t.id}</td>
                         <td className="px-4 py-3">
                           <span className={`text-xs font-medium px-2 py-0.5 rounded-full ${TYPE_CLS[t.type] ?? ""}`}>

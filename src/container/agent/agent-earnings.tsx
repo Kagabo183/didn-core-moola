@@ -1,6 +1,7 @@
 import { FC, Fragment, useState } from "react";
 import ReactApexChart from "react-apexcharts";
 import Pageheader from "../../components/common/page-header/pageheader";
+import { getRowNumber, TABLE_NO_CELL_CLASS, TABLE_NO_HEADER_CLASS } from "../../lib/tableNumbering";
 
 const fmt     = (n: number) => `RWF ${n.toLocaleString()}`;
 const fmtDate = (s: string) => s;
@@ -136,14 +137,16 @@ const AgentEarnings: FC = () => {
             <table className="w-full text-sm">
               <thead>
                 <tr className="bg-gray-50 dark:bg-zinc-800">
+                  <th className={TABLE_NO_HEADER_CLASS}>No.</th>
                   {["Date", "Transaction", "Type", "Amount", "Rate", "Earned", "Status"].map(h => (
                     <th key={h} className="px-4 py-3 text-left text-xs font-semibold text-gray-500 dark:text-zinc-400 uppercase tracking-wide whitespace-nowrap">{h}</th>
                   ))}
                 </tr>
               </thead>
               <tbody className="divide-y divide-gray-50 dark:divide-zinc-800">
-                {DEMO_COMMISSIONS.map(c => (
+                {DEMO_COMMISSIONS.map((c, index) => (
                   <tr key={c.id} className="hover:bg-gray-50 dark:hover:bg-zinc-800/50 transition">
+                    <td className={TABLE_NO_CELL_CLASS}>{getRowNumber(index, 1, DEMO_COMMISSIONS.length || 1)}</td>
                     <td className="px-4 py-3 text-gray-500 dark:text-zinc-400 whitespace-nowrap text-xs">{fmtDate(c.date)}</td>
                     <td className="px-4 py-3 font-mono text-xs text-gray-400 whitespace-nowrap">{c.id}</td>
                     <td className="px-4 py-3">
@@ -170,7 +173,7 @@ const AgentEarnings: FC = () => {
               </tbody>
               <tfoot>
                 <tr className="bg-gray-50 dark:bg-zinc-800 border-t border-gray-100 dark:border-zinc-700">
-                  <td colSpan={5} className="px-4 py-3 text-xs font-bold text-gray-600 dark:text-zinc-300 uppercase">Total (this period)</td>
+                  <td colSpan={6} className="px-4 py-3 text-xs font-bold text-gray-600 dark:text-zinc-300 uppercase">Total (this period)</td>
                   <td className="px-4 py-3 font-extrabold text-indigo-700 dark:text-indigo-300">
                     {fmt(DEMO_COMMISSIONS.reduce((s, c) => s + c.earned, 0))}
                   </td>

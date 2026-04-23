@@ -2,6 +2,7 @@ import { FC, Fragment, useState } from "react";
 import ReactApexChart from "react-apexcharts";
 import { Link } from "react-router-dom";
 import Pageheader from "../../components/common/page-header/pageheader";
+import { getRowNumber, TABLE_NO_CELL_CLASS, TABLE_NO_HEADER_CLASS } from "../../lib/tableNumbering";
 
 const fmt = (n: number) => `RWF ${n.toLocaleString()}`;
 
@@ -166,6 +167,7 @@ const AgentAnalytics: FC = () => {
             <table className="w-full text-sm">
               <thead>
                 <tr className="bg-gray-50 dark:bg-zinc-800">
+                  <th className={TABLE_NO_HEADER_CLASS}>No.</th>
                   {["Day", "Cash-In", "Cash-Out", "Transactions", "Net"].map(h => (
                     <th key={h} className="px-4 py-3 text-left text-xs font-semibold text-gray-500 dark:text-zinc-400 uppercase tracking-wide">{h}</th>
                   ))}
@@ -174,6 +176,7 @@ const AgentAnalytics: FC = () => {
               <tbody className="divide-y divide-gray-50 dark:divide-zinc-800">
                 {DAYS.map((day, i) => (
                   <tr key={day} className="hover:bg-gray-50 dark:hover:bg-zinc-800/50 transition">
+                    <td className={TABLE_NO_CELL_CLASS}>{getRowNumber(i, 1, DAYS.length || 1)}</td>
                     <td className="px-4 py-3 font-semibold text-gray-700 dark:text-zinc-300">{day}</td>
                     <td className="px-4 py-3 text-emerald-600 font-medium">{fmt(CASH_IN[i])}</td>
                     <td className="px-4 py-3 text-orange-600 font-medium">{fmt(CASH_OUT[i])}</td>

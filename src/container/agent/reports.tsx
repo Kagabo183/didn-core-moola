@@ -11,6 +11,7 @@
 import { FC, Fragment, useEffect, useState, useCallback } from "react";
 import Pageheader from "../../components/common/page-header/pageheader";
 import { useAuth } from "../../components/common/contextapi";
+import { getRowNumber, TABLE_NO_CELL_CLASS, TABLE_NO_HEADER_CLASS } from "../../lib/tableNumbering";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 interface Txn {
@@ -272,14 +273,16 @@ const Reports: FC = () => {
                 <table className="w-full text-sm">
                   <thead>
                     <tr className="bg-gray-50 dark:bg-zinc-800 border-b border-gray-100 dark:border-zinc-700">
+                      <th className={TABLE_NO_HEADER_CLASS}>No.</th>
                       {["Ref","Type","Amount","Counterparty","Date","Status"].map(h => (
                         <th key={h} className="px-4 py-3 text-left text-xs font-semibold text-gray-500 dark:text-zinc-400 uppercase tracking-wide whitespace-nowrap">{h}</th>
                       ))}
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-gray-50 dark:divide-zinc-800">
-                    {filtered.slice(0, 50).map(t => (
+                    {filtered.slice(0, 50).map((t, index) => (
                       <tr key={t.id} className="hover:bg-gray-50 dark:hover:bg-zinc-800/50 transition">
+                        <td className={TABLE_NO_CELL_CLASS}>{getRowNumber(index, 1, Math.min(filtered.length, 50) || 1)}</td>
                         <td className="px-4 py-3 font-mono text-xs text-gray-500 dark:text-zinc-400 whitespace-nowrap">{t.id}</td>
                         <td className="px-4 py-3">
                           <span className={`text-xs font-medium px-2 py-0.5 rounded-full ${TYPE_BADGE[t.type] ?? "bg-gray-100 text-gray-600"}`}>

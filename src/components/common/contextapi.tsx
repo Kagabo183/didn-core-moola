@@ -47,21 +47,11 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
   const [pageloading, setpageloading] = useState(false);
 
   const logout = async () => {
-    try {
-      const token = authToken ?? JSON.parse(localStorage.getItem("token") ?? "null");
-      if (token) {
-        await fetch("/api/v1/auth/logout", {
-          method: "POST",
-          headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
-        }).catch(() => {});
-      }
-    } finally {
-      setUser(null);
-      setAuthToken(null);
-      localStorage.removeItem("token");
-      localStorage.removeItem("refreshToken");
-      localStorage.removeItem("userData");
-    }
+    setUser(null);
+    setAuthToken(null);
+    localStorage.removeItem("token");
+    localStorage.removeItem("refreshToken");
+    localStorage.removeItem("userData");
   };
 
   return (

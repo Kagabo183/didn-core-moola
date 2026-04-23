@@ -11,6 +11,7 @@ import { FC, Fragment, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import Pageheader from "../../components/common/page-header/pageheader";
 import { useDemoStore } from "../../store/demoStore";
+import { getRowNumber, TABLE_NO_CELL_CLASS, TABLE_NO_HEADER_CLASS } from "../../lib/tableNumbering";
 
 type LifecycleTab = "all" | "onboarding" | "active" | "dormant" | "suspended" | "deactivated";
 type AgentType    = "master" | "sub" | "corporate";
@@ -385,6 +386,7 @@ const AgentLifecycle: FC = () => {
             <table className="min-w-full">
               <thead className="bg-gray-50 dark:bg-zinc-800 sticky top-0 z-10">
                 <tr>
+                  <th className={`px-4 py-3 ${TABLE_NO_HEADER_CLASS}`}>No.</th>
                   {["Agent ID", "Name", "Phone", "Type", "KYC", "Status", "Last Active", "Float", "Sub-Agents", "Actions"].map(h => (
                     <th key={h} className="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase tracking-wide whitespace-nowrap">
                       {h}
@@ -411,6 +413,7 @@ const AgentLifecycle: FC = () => {
                       }`}
                       onClick={() => setSelectedAgent(agent)}
                     >
+                      <td className={`${TABLE_NO_CELL_CLASS} px-4`}>{getRowNumber(idx, 1, visible.length || 1)}</td>
                       <td className="px-4 py-3 text-xs font-mono text-gray-500 whitespace-nowrap">{agent.id}</td>
                       <td className="px-4 py-3 text-sm font-medium text-gray-800 dark:text-zinc-200 whitespace-nowrap">{agent.name}</td>
                       <td className="px-4 py-3 text-xs text-gray-500 whitespace-nowrap">{agent.phone}</td>
