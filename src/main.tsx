@@ -217,6 +217,7 @@ const AdminFraud           = lazy(()=> import('./container/admin/admin-fraud.tsx
 const AdminAudit           = lazy(()=> import('./container/admin/admin-audit.tsx'))
 const AdminReports         = lazy(()=> import('./container/admin/admin-reports.tsx'))
 const AdminLoans           = lazy(()=> import('./container/admin/admin-loans.tsx'))
+const AdminTransactions    = lazy(()=> import('./container/admin/admin-transactions.tsx'))
 
 const Loader =lazy(()=>import( './components/common/loader/loader.tsx'))
 import "../src/assets/scss/tailwind/_tailwind.scss"
@@ -307,7 +308,9 @@ ReactDOM.createRoot(document.getElementById('root')!).render(
                     <Route path={`${import.meta.env.BASE_URL}admin/audit`}     element={<ProtectedRoute allowedRoles={["super_admin"]}><AdminAudit/></ProtectedRoute>}                                       />
                     <Route path={`${import.meta.env.BASE_URL}admin/float`}     element={<ProtectedRoute allowedRoles={["super_admin","finance"]}><FloatManagement/></ProtectedRoute>}                        />
                     <Route path={`${import.meta.env.BASE_URL}admin/reports`}   element={<ProtectedRoute allowedRoles={["super_admin","finance"]}><AdminReports/></ProtectedRoute>}                           />
-                    <Route path={`${import.meta.env.BASE_URL}admin/loans`}     element={<ProtectedRoute allowedRoles={["super_admin"]}><AdminLoans/></ProtectedRoute>}                                       />
+                    <Route path={`${import.meta.env.BASE_URL}admin/loans`}        element={<ProtectedRoute allowedRoles={["super_admin"]}><AdminLoans/></ProtectedRoute>}                           />
+                    <Route path={`${import.meta.env.BASE_URL}admin/transactions`} element={<ProtectedRoute allowedRoles={["super_admin","finance"]}><AdminTransactions/></ProtectedRoute>}              />
+                    <Route path={`${import.meta.env.BASE_URL}finance/transactions`} element={<ProtectedRoute allowedRoles={["super_admin","finance"]}><AdminTransactions/></ProtectedRoute>}            />
 
                     <Route path={`${import.meta.env.BASE_URL}pages/about-us`} element={<AboutUs/>} />
 

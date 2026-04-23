@@ -25,18 +25,44 @@ const StatCard = ({ label, value, sub, icon, color, bgColor }: any) => (
 );
 
 const txTypeLabel: Record<string,string> = {
-  cash_in: "Cash In",
-  cash_out: "Cash Out",
-  float_purchase: "Float Purchase",
-  float_loan: "Float Loan",
+  cash_in:            "Cash In",
+  cash_out:           "Cash Out",
+  float_purchase:     "Float Purchase",
+  float_loan:         "Float Loan",
   float_distribution: "Distribution",
+};
+
+const actorRoleLabel: Record<string,string> = {
+  cash_in:            "Agent",
+  cash_out:           "Agent",
+  float_purchase:     "Agent",
+  float_loan:         "Finance",
+  float_distribution: "Finance / TC",
+};
+
+const getReceiver = (tx: DemoTransaction): string => {
+  if (tx.type === "float_distribution") {
+    if (tx.description?.includes("sent to")) {
+      const m = tx.description.match(/sent to (.+)/);
+      return m ? m[1] : "Agent";
+    }
+    return tx.agentName;
+  }
+  if (tx.type === "float_purchase") return "DDIN Float Mgmt";
+  if (tx.type === "float_loan")     return tx.agentName;
+  return "Customer";
 };
 
 const FinanceDashboard: FC = () => {
   const { state, getMonthTx, getWeekTx, getTodayTx, getNetworkFloatTotal, getLowFloatAgents } = useDemoStore();
   const [tab, setTab] = useState<"overview"|"float"|"transactions"|"issues">("overview");
-  const [filterStatus, setFilterStatus] = useState<string>("all");
-  const [filterType,   setFilterType]   = useState<string>("all");
+  const [filterStatus,    setFilterStatus]    = useState<string>("all");
+  const [filterType,      setFilterType]      = useState<string>("all");
+  const [filterTerritory, setFilterTerritory] = useState<string>("all");
+  const [dateFrom,        setDateFrom]        = useState<string>("");
+  const [dateTo,          setDateTo]          = useState<string>("");
+  const [amtMin,          setAmtMin]          = useState<string>("");
+  const [amtMax,          setAmtMax]          = useState<string>("");
 
   const monthTx = getMonthTx();
   const weekTx  = getWeekTx();
@@ -103,11 +129,16 @@ const FinanceDashboard: FC = () => {
   // Filtered transaction list
   const filteredTx = useMemo(() => {
     return state.transactions.filter(t => {
-      if (filterStatus !== "all" && t.status !== filterStatus) return false;
-      if (filterType   !== "all" && t.type   !== filterType)   return false;
+      if (filterStatus    !== "all" && t.status      !== filterStatus)    return false;
+      if (filterType      !== "all" && t.type        !== filterType)      return false;
+      if (filterTerritory !== "all" && t.territoryId !== filterTerritory) return false;
+      if (dateFrom && new Date(t.date) < new Date(dateFrom)) return false;
+      if (dateTo   && new Date(t.date) > new Date(dateTo + "T23:59:59")) return false;
+      const min = parseFloat(amtMin); if (!isNaN(min) && t.amount < min) return false;
+      const max = parseFloat(amtMax); if (!isNaN(max) && t.amount > max) return false;
       return true;
-    }).slice(0, 50);
-  }, [state.transactions, filterStatus, filterType]);
+    }).slice(0, 100);
+  }, [state.transactions, filterStatus, filterType, filterTerritory, dateFrom, dateTo, amtMin, amtMax]);
 
   // Export functions
   const exportPDF = () => {
@@ -340,49 +371,90 @@ const FinanceDashboard: FC = () => {
         {tab === "transactions" && (
           <div className="space-y-4">
             <div className="bg-white dark:bg-bodybg2 rounded-xl border border-gray-100 dark:border-defaultborder/10 p-5 shadow-sm">
-              <div className="flex flex-wrap gap-3 mb-4">
-                <select value={filterStatus} onChange={e=>setFilterStatus(e.target.value)}
-                  className="form-control !rounded-lg !py-1.5 !text-sm w-40">
-                  <option value="all">All Statuses</option>
-                  <option value="completed">Completed</option>
-                  <option value="pending">Pending</option>
-                  <option value="failed">Failed</option>
-                </select>
-                <select value={filterType} onChange={e=>setFilterType(e.target.value)}
-                  className="form-control !rounded-lg !py-1.5 !text-sm w-44">
-                  <option value="all">All Types</option>
-                  {Object.entries(txTypeLabel).map(([v,l])=><option key={v} value={v}>{l}</option>)}
-                </select>
-                <span className="text-xs text-gray-400 self-center">{filteredTx.length} transactions</span>
+              {/* Filters */}
+              <div className="flex flex-wrap gap-3 mb-4 items-end">
+                <div>
+                  <label className="text-xs font-semibold text-gray-500 mb-1 block">Status</label>
+                  <select value={filterStatus} onChange={e=>setFilterStatus(e.target.value)}
+                    className="border border-gray-200 dark:border-defaultborder/20 dark:bg-bodybg dark:text-white rounded-lg px-3 py-1.5 text-sm outline-none w-36">
+                    <option value="all">All Statuses</option>
+                    <option value="completed">Completed</option>
+                    <option value="pending">Pending</option>
+                    <option value="failed">Failed</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="text-xs font-semibold text-gray-500 mb-1 block">Type</label>
+                  <select value={filterType} onChange={e=>setFilterType(e.target.value)}
+                    className="border border-gray-200 dark:border-defaultborder/20 dark:bg-bodybg dark:text-white rounded-lg px-3 py-1.5 text-sm outline-none w-44">
+                    <option value="all">All Types</option>
+                    {Object.entries(txTypeLabel).map(([v,l])=><option key={v} value={v}>{l}</option>)}
+                  </select>
+                </div>
+                <div>
+                  <label className="text-xs font-semibold text-gray-500 mb-1 block">Territory</label>
+                  <select value={filterTerritory} onChange={e=>setFilterTerritory(e.target.value)}
+                    className="border border-gray-200 dark:border-defaultborder/20 dark:bg-bodybg dark:text-white rounded-lg px-3 py-1.5 text-sm outline-none w-40">
+                    <option value="all">All Territories</option>
+                    {state.territories.map(t=><option key={t.id} value={t.id}>{t.name}</option>)}
+                  </select>
+                </div>
+                <div>
+                  <label className="text-xs font-semibold text-gray-500 mb-1 block">From</label>
+                  <input type="date" value={dateFrom} onChange={e=>setDateFrom(e.target.value)}
+                    className="border border-gray-200 dark:border-defaultborder/20 dark:bg-bodybg dark:text-white rounded-lg px-3 py-1.5 text-sm outline-none w-36" />
+                </div>
+                <div>
+                  <label className="text-xs font-semibold text-gray-500 mb-1 block">To</label>
+                  <input type="date" value={dateTo} onChange={e=>setDateTo(e.target.value)}
+                    className="border border-gray-200 dark:border-defaultborder/20 dark:bg-bodybg dark:text-white rounded-lg px-3 py-1.5 text-sm outline-none w-36" />
+                </div>
+                <div>
+                  <label className="text-xs font-semibold text-gray-500 mb-1 block">Min (RWF)</label>
+                  <input type="number" value={amtMin} onChange={e=>setAmtMin(e.target.value)} placeholder="0"
+                    className="border border-gray-200 dark:border-defaultborder/20 dark:bg-bodybg dark:text-white rounded-lg px-3 py-1.5 text-sm outline-none w-28" />
+                </div>
+                <div>
+                  <label className="text-xs font-semibold text-gray-500 mb-1 block">Max (RWF)</label>
+                  <input type="number" value={amtMax} onChange={e=>setAmtMax(e.target.value)} placeholder="∞"
+                    className="border border-gray-200 dark:border-defaultborder/20 dark:bg-bodybg dark:text-white rounded-lg px-3 py-1.5 text-sm outline-none w-28" />
+                </div>
+                <p className="text-xs text-gray-400 self-end pb-2">{filteredTx.length} results</p>
               </div>
+
+              {/* Table */}
               <div className="overflow-x-auto">
                 <table className="w-full text-sm">
-                  <thead>
-                    <tr className="border-b border-gray-100 dark:border-defaultborder/10 text-left">
+                  <thead className="bg-gray-50 dark:bg-bodybg border-b border-gray-100 dark:border-defaultborder/10">
+                    <tr>
                       <th className={TABLE_NO_HEADER_CLASS}>No.</th>
-                      <th className="pb-2 font-semibold text-gray-500">ID</th>
-                      <th className="pb-2 font-semibold text-gray-500">Agent</th>
-                      <th className="pb-2 font-semibold text-gray-500">Territory</th>
-                      <th className="pb-2 font-semibold text-gray-500">Type</th>
-                      <th className="pb-2 font-semibold text-gray-500">Amount</th>
-                      <th className="pb-2 font-semibold text-gray-500">Status</th>
-                      <th className="pb-2 font-semibold text-gray-500">Date</th>
+                      <th className="px-3 py-2.5 text-left text-xs font-semibold text-gray-500 uppercase whitespace-nowrap">Reference</th>
+                      <th className="px-3 py-2.5 text-left text-xs font-semibold text-gray-500 uppercase whitespace-nowrap">Actor</th>
+                      <th className="px-3 py-2.5 text-left text-xs font-semibold text-gray-500 uppercase whitespace-nowrap">Actor Role</th>
+                      <th className="px-3 py-2.5 text-left text-xs font-semibold text-gray-500 uppercase whitespace-nowrap">Receiver</th>
+                      <th className="px-3 py-2.5 text-left text-xs font-semibold text-gray-500 uppercase whitespace-nowrap">Territory</th>
+                      <th className="px-3 py-2.5 text-left text-xs font-semibold text-gray-500 uppercase whitespace-nowrap">Type</th>
+                      <th className="px-3 py-2.5 text-right text-xs font-semibold text-gray-500 uppercase whitespace-nowrap">Amount</th>
+                      <th className="px-3 py-2.5 text-left text-xs font-semibold text-gray-500 uppercase whitespace-nowrap">Status</th>
+                      <th className="px-3 py-2.5 text-left text-xs font-semibold text-gray-500 uppercase whitespace-nowrap">Date</th>
                     </tr>
                   </thead>
-                  <tbody>
+                  <tbody className="divide-y divide-gray-50 dark:divide-defaultborder/5">
                     {filteredTx.map((tx, index)=>{
-                      const statusColor: Record<string,string>={completed:"text-green-600 bg-green-50",pending:"text-yellow-600 bg-yellow-50",failed:"text-red-600 bg-red-50"};
+                      const statusColor: Record<string,string>={completed:"bg-green-100 text-green-700",pending:"bg-yellow-100 text-yellow-700",failed:"bg-red-100 text-red-700"};
                       const ter = state.territories.find(t=>t.id===tx.territoryId);
                       return (
-                        <tr key={tx.id} className="border-b border-gray-50 dark:border-defaultborder/5 hover:bg-gray-50 dark:hover:bg-bodybg">
+                        <tr key={tx.id} className="hover:bg-gray-50 dark:hover:bg-bodybg">
                           <td className={TABLE_NO_CELL_CLASS}>{getRowNumber(index, 1, filteredTx.length || 1)}</td>
-                          <td className="py-2 font-mono text-xs text-gray-400">{tx.id}</td>
-                          <td className="py-2 font-medium text-gray-800 dark:text-white">{tx.agentName}</td>
-                          <td className="py-2 text-xs text-gray-500">{ter?.name}</td>
-                          <td className="py-2 text-gray-600">{txTypeLabel[tx.type]}</td>
-                          <td className="py-2 font-semibold text-gray-800 dark:text-white">{fmtRWF(tx.amount)}</td>
-                          <td className="py-2"><span className={`px-2 py-0.5 rounded-full text-xs font-semibold ${statusColor[tx.status]}`}>{tx.status}</span></td>
-                          <td className="py-2 text-xs text-gray-400">{new Date(tx.date).toLocaleString("en",{month:"short",day:"numeric",hour:"2-digit",minute:"2-digit"})}</td>
+                          <td className="px-3 py-2.5 font-mono text-xs text-gray-400 whitespace-nowrap">{tx.id}</td>
+                          <td className="px-3 py-2.5 font-medium text-gray-800 dark:text-white whitespace-nowrap">{tx.agentName}</td>
+                          <td className="px-3 py-2.5 text-xs text-gray-500 whitespace-nowrap">{actorRoleLabel[tx.type] ?? "Agent"}</td>
+                          <td className="px-3 py-2.5 text-xs text-gray-500 whitespace-nowrap">{getReceiver(tx)}</td>
+                          <td className="px-3 py-2.5 text-xs text-gray-500 whitespace-nowrap">{ter?.name ?? "—"}</td>
+                          <td className="px-3 py-2.5 whitespace-nowrap"><span className="px-2 py-0.5 rounded-full text-xs font-semibold bg-indigo-100 text-indigo-700">{txTypeLabel[tx.type]}</span></td>
+                          <td className="px-3 py-2.5 text-right font-semibold text-gray-800 dark:text-white whitespace-nowrap">{fmtRWF(tx.amount)}</td>
+                          <td className="px-3 py-2.5 whitespace-nowrap"><span className={`px-2 py-0.5 rounded-full text-xs font-semibold ${statusColor[tx.status]}`}>{tx.status}</span></td>
+                          <td className="px-3 py-2.5 text-xs text-gray-400 whitespace-nowrap">{new Date(tx.date).toLocaleString("en",{month:"short",day:"numeric",hour:"2-digit",minute:"2-digit"})}</td>
                         </tr>
                       );
                     })}

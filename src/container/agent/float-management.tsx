@@ -39,7 +39,7 @@ const CAPS: Record<UserRole, RoleCaps> = {
   territory_coordinator:{ canBuy: true,  canTrust: false, canDistribute: true,  canMonitor: true,  defaultTab: "buy"     },
   finance:              { canBuy: false, canTrust: true,  canDistribute: true,  canMonitor: true,  defaultTab: "trust"   },
   agent_network_manager:{ canBuy: false, canTrust: false, canDistribute: false, canMonitor: true,  defaultTab: "monitor" },
-  super_admin:          { canBuy: true,  canTrust: true,  canDistribute: true,  canMonitor: true,  defaultTab: "monitor" },
+  super_admin:          { canBuy: false, canTrust: true,  canDistribute: true,  canMonitor: true,  defaultTab: "trust"   },
 };
 
 const TRUST_ACCOUNT = {
@@ -176,18 +176,19 @@ const FloatManagement: FC = () => {
   // TRUST ACCOUNT TOP-UP (Finance / Super Admin)
   // ══════════════════════════════════════════════════════════════════════════
   type TrustStep = "form" | "processing" | "done";
-  const [trustStep,     setTrustStep]     = useState<TrustStep>("form");
-  const [trustAmount,   setTrustAmount]   = useState("");
-  const [trustTarget,   setTrustTarget]   = useState<string>("");
-  const [trustRef,      setTrustRef]      = useState("");
-  const [trustInjected, setTrustInjected] = useState(0);
-  const [showTrustConfirm, setShowTrustConfirm] = useState(false);
+  const [trustStep,        setTrustStep]        = useState<TrustStep>("form");
+  const [trustAmount,      setTrustAmount]       = useState("");
+  const [trustSource,      setTrustSource]       = useState<string>("");
+  const [trustRef,         setTrustRef]          = useState("");
+  const [trustNote,        setTrustNote]         = useState("");
+  const [trustRecorded,    setTrustRecorded]     = useState(0);
+  const [showTrustConfirm, setShowTrustConfirm]  = useState(false);
 
   const parsedTrust = parseFloat(trustAmount) || 0;
 
   const handleTrustSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (parsedTrust < 1000 || !trustRef.trim() || !trustTarget) return;
+    if (parsedTrust < 1000 || !trustRef.trim() || !trustSource) return;
     setShowTrustConfirm(true);
   };
 
@@ -195,15 +196,14 @@ const FloatManagement: FC = () => {
     setShowTrustConfirm(false);
     setTrustStep("processing");
     setTimeout(() => {
-      buyFloat(trustTarget, parsedTrust);
-      setTrustInjected(parsedTrust);
+      setTrustRecorded(parsedTrust);
       setTrustStep("done");
-      showToast(`Trust top-up of ${fmtRWF(parsedTrust)} injected successfully`, "success");
+      showToast(`${fmtRWF(parsedTrust)} recorded into trust account`, "success");
     }, 1800);
   };
 
   const resetTrust = () => {
-    setTrustStep("form"); setTrustAmount(""); setTrustTarget(""); setTrustRef("");
+    setTrustStep("form"); setTrustAmount(""); setTrustSource(""); setTrustRef(""); setTrustNote("");
   };
 
   // ══════════════════════════════════════════════════════════════════════════
@@ -395,8 +395,8 @@ const FloatManagement: FC = () => {
 
       {showTrustConfirm && (
         <Confirm
-          title="Confirm Trust Account Top-up"
-          body={`Inject ${fmtRWF(parsedTrust)} from the trust account to ${state.agents.find(a => a.id === trustTarget)?.name ?? trustTarget}? Ref: ${trustRef}`}
+          title="Record Incoming Funds"
+          body={`Record ${fmtRWF(parsedTrust)} into the trust account from ${trustSource}? Ref: ${trustRef}. This cannot be undone.`}
           onOk={submitTrustTopup}
           onCancel={() => setShowTrustConfirm(false)}
         />
@@ -615,7 +615,7 @@ const FloatManagement: FC = () => {
                     </div>
 
                     <div>
-                      <label className="block text-sm font-semibold text-gray-700 dark:text-white/80 mb-1.5">Amount to Inject (RWF)</label>
+                      <label className="block text-sm font-semibold text-gray-700 dark:text-white/80 mb-1.5">Amount (RWF)</label>
                       <div className="relative">
                         <span className="absolute left-3 top-1/2 -translate-y-1/2 text-sm font-semibold text-gray-400">RWF</span>
                         <input type="number" value={trustAmount} onChange={e => setTrustAmount(e.target.value)}
@@ -627,19 +627,20 @@ const FloatManagement: FC = () => {
                     </div>
 
                     <div>
-                      <label className="block text-sm font-semibold text-gray-700 dark:text-white/80 mb-1.5">Injection Target</label>
-                      <select value={trustTarget} onChange={e => setTrustTarget(e.target.value)}
+                      <label className="block text-sm font-semibold text-gray-700 dark:text-white/80 mb-1.5">Source</label>
+                      <select value={trustSource} onChange={e => setTrustSource(e.target.value)}
                         className="w-full border border-gray-300 dark:border-defaultborder/20 dark:bg-bodybg dark:text-white rounded-xl px-4 py-2.5 text-sm focus:ring-2 focus:ring-emerald-300 focus:border-emerald-400 outline-none"
                         required>
-                        <option value="">Select recipient…</option>
-                        {state.agents.map(a => (
-                          <option key={a.id} value={a.id}>{a.name} — {a.id} · current: {fmtRWF(a.floatBalance)}</option>
-                        ))}
+                        <option value="">Select source…</option>
+                        <option value="Bank of Kigali">Bank of Kigali</option>
+                        <option value="MTN MoMo">MTN MoMo</option>
+                        <option value="Airtel MoMo">Airtel MoMo</option>
+                        <option value="Other">Other</option>
                       </select>
                     </div>
 
                     <div>
-                      <label className="block text-sm font-semibold text-gray-700 dark:text-white/80 mb-1.5">Trust Account Reference</label>
+                      <label className="block text-sm font-semibold text-gray-700 dark:text-white/80 mb-1.5">Reference Number</label>
                       <div className="relative">
                         <i className="bx bx-hash absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 text-lg"></i>
                         <input type="text" value={trustRef} onChange={e => setTrustRef(e.target.value)}
@@ -649,10 +650,18 @@ const FloatManagement: FC = () => {
                       </div>
                     </div>
 
+                    <div>
+                      <label className="block text-sm font-semibold text-gray-700 dark:text-white/80 mb-1.5">Note <span className="font-normal text-gray-400">(optional)</span></label>
+                      <textarea value={trustNote} onChange={e => setTrustNote(e.target.value)}
+                        placeholder="Additional details about this transaction…"
+                        rows={2}
+                        className="w-full border border-gray-300 dark:border-defaultborder/20 dark:bg-bodybg dark:text-white rounded-xl px-4 py-2.5 text-sm focus:ring-2 focus:ring-emerald-300 focus:border-emerald-400 outline-none resize-none" />
+                    </div>
+
                     <button type="submit"
-                      disabled={parsedTrust < 1000 || !trustRef.trim()}
+                      disabled={parsedTrust < 1000 || !trustRef.trim() || !trustSource}
                       className="w-full bg-emerald-600 hover:bg-emerald-700 text-white rounded-xl py-3 font-semibold text-sm flex items-center justify-center gap-2 transition disabled:opacity-40 disabled:cursor-not-allowed">
-                      <i className="bx bx-transfer"></i> Review Injection
+                      <i className="bx bx-down-arrow-circle"></i> Record Incoming Funds
                     </button>
                   </form>
                 )}
@@ -666,7 +675,7 @@ const FloatManagement: FC = () => {
                         <i className="bx bx-bank text-2xl text-emerald-600"></i>
                       </div>
                     </div>
-                    <p className="text-lg font-bold text-gray-900 dark:text-white">Processing Trust Injection…</p>
+                    <p className="text-lg font-bold text-gray-900 dark:text-white">Recording incoming funds…</p>
                   </div>
                 )}
 
@@ -676,16 +685,16 @@ const FloatManagement: FC = () => {
                       <i className="bx bx-check-circle text-5xl text-emerald-500"></i>
                     </div>
                     <div>
-                      <p className="text-2xl font-extrabold text-gray-900 dark:text-white">Injection Complete</p>
-                      <p className="text-sm text-gray-500 dark:text-white/50 mt-1">Float credited from trust account.</p>
+                      <p className="text-2xl font-extrabold text-gray-900 dark:text-white">Funds Recorded</p>
+                      <p className="text-sm text-gray-500 dark:text-white/50 mt-1">Incoming funds added to trust account.</p>
                     </div>
                     <div className="bg-emerald-50 dark:bg-emerald-500/10 border border-emerald-200 dark:border-emerald-500/30 rounded-2xl py-6 px-8 w-full max-w-xs">
-                      <p className="text-sm text-emerald-700 dark:text-emerald-400 font-medium">Injected</p>
-                      <p className="text-4xl font-extrabold text-emerald-700 dark:text-emerald-400 mt-1">{fmtRWF(trustInjected)}</p>
-                      <p className="text-xs text-emerald-500 mt-1">Ref: {trustRef}</p>
+                      <p className="text-sm text-emerald-700 dark:text-emerald-400 font-medium">Recorded</p>
+                      <p className="text-4xl font-extrabold text-emerald-700 dark:text-emerald-400 mt-1">{fmtRWF(trustRecorded)}</p>
+                      <p className="text-xs text-emerald-500 mt-1">Ref: {trustRef} · {trustSource}</p>
                     </div>
                     <div className="flex gap-3 w-full max-w-xs">
-                      <button onClick={resetTrust} className="flex-1 bg-emerald-600 text-white rounded-xl py-2.5 font-semibold hover:bg-emerald-700 transition text-sm">Inject More</button>
+                      <button onClick={resetTrust} className="flex-1 bg-emerald-600 text-white rounded-xl py-2.5 font-semibold hover:bg-emerald-700 transition text-sm">Record More</button>
                       <button onClick={() => setTab("monitor")} className="border border-gray-200 dark:border-defaultborder/20 text-gray-700 dark:text-white rounded-xl px-4 py-2.5 text-sm hover:bg-gray-50 dark:hover:bg-bodybg transition">Monitor</button>
                     </div>
                   </div>

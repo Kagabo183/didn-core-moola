@@ -43,22 +43,23 @@ export const MenuItems: any = [
   { menutitle: "USER MANAGEMENT", roles: ["super_admin"] as NavRole[] },
   { icon: IUsers,    title: "All Users",        type: "link", active: false, selected: false, path: `${import.meta.env.BASE_URL}admin/users`,      roles: ["super_admin"] as NavRole[] },
   { icon: IKyc,      title: "KYC Approvals",    type: "link", active: false, selected: false, path: `${import.meta.env.BASE_URL}admin/kyc`,        roles: ["super_admin"] as NavRole[] },
-  { icon: IRecruit,  title: "Network Manager",  type: "link", active: false, selected: false, path: `${import.meta.env.BASE_URL}network/dashboard`,roles: ["super_admin"] as NavRole[] },
+  { icon: IRecruit,  title: "Network Management", type: "link", active: false, selected: false, path: `${import.meta.env.BASE_URL}network/dashboard`,roles: ["super_admin"] as NavRole[] },
 
   { menutitle: "RISK & COMPLIANCE", roles: ["super_admin"] as NavRole[] },
   { icon: IFraud,    title: "Fraud Alerts",     type: "link", active: false, selected: false, path: `${import.meta.env.BASE_URL}admin/fraud`,      roles: ["super_admin"] as NavRole[] },
   { icon: IAudit,    title: "Audit Log",        type: "link", active: false, selected: false, path: `${import.meta.env.BASE_URL}admin/audit`,      roles: ["super_admin"] as NavRole[] },
 
   { menutitle: "FINANCE", roles: ["super_admin"] as NavRole[] },
-  { icon: IFloat,     title: "Float Management",type: "link", active: false, selected: false, path: `${import.meta.env.BASE_URL}admin/float`,      roles: ["super_admin"] as NavRole[] },
-  { icon: IReports,   title: "Reports",         type: "link", active: false, selected: false, path: `${import.meta.env.BASE_URL}admin/reports`,    roles: ["super_admin"] as NavRole[] },
-  { icon: ILoansAdmin,title: "Loan Management", type: "link", active: false, selected: false, path: `${import.meta.env.BASE_URL}admin/loans`,      roles: ["super_admin"] as NavRole[] },
+  { icon: IFloat,     title: "Float Management",type: "link", active: false, selected: false, path: `${import.meta.env.BASE_URL}admin/float`,         roles: ["super_admin"] as NavRole[] },
+  { icon: IActivity,  title: "Transactions",    type: "link", active: false, selected: false, path: `${import.meta.env.BASE_URL}admin/transactions`,   roles: ["super_admin"] as NavRole[] },
+  { icon: IReports,   title: "Reports",         type: "link", active: false, selected: false, path: `${import.meta.env.BASE_URL}admin/reports`,        roles: ["super_admin"] as NavRole[] },
+  { icon: ILoansAdmin,title: "Loan Management", type: "link", active: false, selected: false, path: `${import.meta.env.BASE_URL}admin/loans`,          roles: ["super_admin"] as NavRole[] },
 
   // ═══════════════════════════════════════════════════════════════════════════
   // AGENT NETWORK MANAGER
   // ═══════════════════════════════════════════════════════════════════════════
   { menutitle: "NETWORK OVERVIEW", roles: ["agent_network_manager"] as NavRole[] },
-  { icon: IDashboard, title: "Command Center",  type: "link", active: false, selected: false, path: `${import.meta.env.BASE_URL}network/dashboard`,    roles: ["agent_network_manager"] as NavRole[] },
+  { icon: IDashboard, title: "Dashboard",       type: "link", active: false, selected: false, path: `${import.meta.env.BASE_URL}network/dashboard`,    roles: ["agent_network_manager"] as NavRole[] },
   { icon: INetwork,   title: "Coordinators",   type: "link", active: false, selected: false, path: `${import.meta.env.BASE_URL}network/coordinators`,  roles: ["agent_network_manager"] as NavRole[] },
   { icon: IAgents,    title: "All Agents",      type: "link", active: false, selected: false, path: `${import.meta.env.BASE_URL}network/agents`,        roles: ["agent_network_manager"] as NavRole[] },
 
@@ -72,10 +73,11 @@ export const MenuItems: any = [
   // FINANCE
   // ═══════════════════════════════════════════════════════════════════════════
   { menutitle: "FINANCIAL OVERVIEW", roles: ["finance"] as NavRole[] },
-  { icon: IFinance,   title: "Finance Dashboard",  type: "link", active: false, selected: false, path: `${import.meta.env.BASE_URL}finance/dashboard`,  roles: ["finance"] as NavRole[] },
-  { icon: IFloat,     title: "Float Management",   type: "link", active: false, selected: false, path: `${import.meta.env.BASE_URL}finance/float`,         roles: ["finance"] as NavRole[] },
-  { icon: IReports,   title: "Reconciliation",     type: "link", active: false, selected: false, path: `${import.meta.env.BASE_URL}finance/reconciliation`, roles: ["finance"] as NavRole[] },
-  { icon: IIssue,     title: "Inconsistencies",    type: "link", active: false, selected: false, path: `${import.meta.env.BASE_URL}finance/issues`,        roles: ["finance"] as NavRole[] },
+  { icon: IFinance,   title: "Finance Dashboard",  type: "link", active: false, selected: false, path: `${import.meta.env.BASE_URL}finance/dashboard`,      roles: ["finance"] as NavRole[] },
+  { icon: IFloat,     title: "Float Management",   type: "link", active: false, selected: false, path: `${import.meta.env.BASE_URL}finance/float`,           roles: ["finance"] as NavRole[] },
+  { icon: IActivity,  title: "Transactions",       type: "link", active: false, selected: false, path: `${import.meta.env.BASE_URL}finance/transactions`,    roles: ["finance"] as NavRole[] },
+  { icon: IReports,   title: "Reconciliation",     type: "link", active: false, selected: false, path: `${import.meta.env.BASE_URL}finance/reconciliation`,  roles: ["finance"] as NavRole[] },
+  { icon: IIssue,     title: "Inconsistencies",    type: "link", active: false, selected: false, path: `${import.meta.env.BASE_URL}finance/issues`,          roles: ["finance"] as NavRole[] },
 
   // ═══════════════════════════════════════════════════════════════════════════
   // TERRITORY COORDINATOR

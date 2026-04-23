@@ -62,6 +62,7 @@ export interface DemoTransaction {
   status: TxStatus;
   date: string;
   description: string;
+  actorRole?: string;
 }
 
 export interface DemoState {
@@ -148,43 +149,103 @@ const AGENTS: DemoAgent[] = AGENTS_SEED.map((a) => ({
   txCount:     Math.round(20 + Math.random() * 300),
 }));
 
+// Sector Champion and Territory Coordinator actor names (mirror sector/territory seed data)
+const SC_ACTORS = [
+  { name: "Claver Irakoze",    sectorId: "SEC-01", territoryId: "TER-01" },
+  { name: "Solange Uwineza",   sectorId: "SEC-02", territoryId: "TER-01" },
+  { name: "Pascal Nsabimana",  sectorId: "SEC-03", territoryId: "TER-01" },
+  { name: "Beatrice Ingabire", sectorId: "SEC-04", territoryId: "TER-02" },
+  { name: "Eric Nshimiyimana", sectorId: "SEC-05", territoryId: "TER-02" },
+  { name: "Annette Uwase",     sectorId: "SEC-06", territoryId: "TER-02" },
+  { name: "Fabrice Ndayisaba", sectorId: "SEC-07", territoryId: "TER-03" },
+  { name: "Josephine Mukiza",  sectorId: "SEC-08", territoryId: "TER-03" },
+  { name: "Thierry Bizimana",  sectorId: "SEC-09", territoryId: "TER-03" },
+];
+const TC_ACTORS = [
+  { name: "Olivier Nkurunziza", sectorId: "SEC-01", territoryId: "TER-01" },
+  { name: "Vestine Mukamana",   sectorId: "SEC-04", territoryId: "TER-02" },
+  { name: "Janvier Habimana",   sectorId: "SEC-07", territoryId: "TER-03" },
+];
+const FINANCE_ACTOR = { name: "DDIN Finance Team", sectorId: "SEC-01", territoryId: "TER-01" };
+
 // Generate realistic 30-day transaction history
 const generateTransactions = (): DemoTransaction[] => {
-  const txTypes: TxType[] = ["cash_in", "cash_out", "float_purchase"];
   const statuses: TxStatus[] = ["completed", "completed", "completed", "pending", "failed"];
+  const amounts  = [5000,10000,20000,30000,50000,75000,100000,150000,200000];
   const txs: DemoTransaction[] = [];
   const now = new Date();
 
-  for (let i = 0; i < 120; i++) {
-    const agent  = AGENTS[Math.floor(Math.random() * AGENTS.length)];
-    const daysAgo = Math.floor(Math.random() * 30);
-    const date    = new Date(now);
-    date.setDate(date.getDate() - daysAgo);
-    date.setHours(7 + Math.floor(Math.random() * 12), Math.floor(Math.random() * 60));
+  const pickDate = (maxDaysAgo: number) => {
+    const d = new Date(now);
+    d.setDate(d.getDate() - Math.floor(Math.random() * maxDaysAgo));
+    d.setHours(7 + Math.floor(Math.random() * 12), Math.floor(Math.random() * 60));
+    return d.toISOString();
+  };
+  const pickAmt  = () => amounts[Math.floor(Math.random() * amounts.length)];
+  const pickStat = () => statuses[Math.floor(Math.random() * statuses.length)];
+  let seq = 1;
 
-    const type   = txTypes[Math.floor(Math.random() * txTypes.length)];
-    const amount = [5000,10000,20000,30000,50000,75000,100000][Math.floor(Math.random()*7)];
-    const status = statuses[Math.floor(Math.random() * statuses.length)];
-
-    const desc: Record<TxType, string> = {
-      cash_in:             `Cash deposit from customer`,
-      cash_out:            `Cash withdrawal for customer`,
-      float_purchase:      `Float top-up via MoMo`,
-      float_loan:          `Float loan disbursed`,
-      float_distribution:  `Float distributed to agent`,
-    };
-
+  // ── Agent transactions: cash_in, cash_out, float_purchase ──────────────────
+  for (let i = 0; i < 90; i++) {
+    const agent = AGENTS[Math.floor(Math.random() * AGENTS.length)];
+    const type  = (["cash_in","cash_out","float_purchase"] as TxType[])[Math.floor(Math.random()*3)];
+    const desc  = type === "cash_in" ? "Cash deposit from customer"
+                : type === "cash_out" ? "Cash withdrawal for customer"
+                : "Float top-up via MoMo";
     txs.push({
-      id:          `TX-${String(i + 1).padStart(5, "0")}`,
-      agentId:     agent.id,
-      agentName:   agent.name,
-      sectorId:    agent.sectorId,
-      territoryId: agent.territoryId,
-      type,
-      amount,
-      status,
-      date:        date.toISOString(),
-      description: desc[type],
+      id: `TX-${String(seq++).padStart(5,"0")}`,
+      agentId: agent.id, agentName: agent.name,
+      sectorId: agent.sectorId, territoryId: agent.territoryId,
+      type, amount: pickAmt(), status: pickStat(),
+      date: pickDate(30), description: desc, actorRole: "Agent",
+    });
+  }
+
+  // ── Finance transactions: float_loan, float_distribution ──────────────────
+  for (let i = 0; i < 20; i++) {
+    const target = AGENTS[Math.floor(Math.random() * AGENTS.length)];
+    const type   = (["float_loan","float_distribution"] as TxType[])[Math.floor(Math.random()*2)];
+    const desc   = type === "float_loan"
+      ? `Float loan disbursed to ${target.name}`
+      : `Float distributed to ${target.name}`;
+    txs.push({
+      id: `TX-${String(seq++).padStart(5,"0")}`,
+      agentId: FINANCE_ACTOR.name, agentName: FINANCE_ACTOR.name,
+      sectorId: target.sectorId, territoryId: target.territoryId,
+      type, amount: pickAmt(), status: pickStat(),
+      date: pickDate(30), description: desc, actorRole: "Finance",
+    });
+  }
+
+  // ── Territory Coordinator transactions: float_distribution ────────────────
+  for (let i = 0; i < 12; i++) {
+    const tc     = TC_ACTORS[Math.floor(Math.random() * TC_ACTORS.length)];
+    const target = AGENTS.filter(a => a.territoryId === tc.territoryId)[Math.floor(Math.random()*9)] ?? AGENTS[0];
+    txs.push({
+      id: `TX-${String(seq++).padStart(5,"0")}`,
+      agentId: `TC-${tc.territoryId}`, agentName: tc.name,
+      sectorId: tc.sectorId, territoryId: tc.territoryId,
+      type: "float_distribution", amount: pickAmt(), status: pickStat(),
+      date: pickDate(30),
+      description: `Float distributed to ${target.name}`,
+      actorRole: "Territory Coordinator",
+    });
+  }
+
+  // ── Sector Champion transactions: float_distribution, float_purchase ──────
+  for (let i = 0; i < 12; i++) {
+    const sc   = SC_ACTORS[Math.floor(Math.random() * SC_ACTORS.length)];
+    const type = (["float_distribution","float_purchase"] as TxType[])[Math.floor(Math.random()*2)];
+    const target = AGENTS.filter(a => a.sectorId === sc.sectorId)[0] ?? AGENTS[0];
+    const desc   = type === "float_distribution"
+      ? `Float distributed to ${target.name}`
+      : "Float top-up via MoMo";
+    txs.push({
+      id: `TX-${String(seq++).padStart(5,"0")}`,
+      agentId: `SC-${sc.sectorId}`, agentName: sc.name,
+      sectorId: sc.sectorId, territoryId: sc.territoryId,
+      type, amount: pickAmt(), status: pickStat(),
+      date: pickDate(30), description: desc, actorRole: "Sector Champion",
     });
   }
 
@@ -218,6 +279,7 @@ function reducer(state: DemoState, action: Action): DemoState {
         status:      "completed",
         date:        now,
         description: "Float top-up via MoMo",
+        actorRole:   "Agent",
       };
 
       return {
@@ -242,12 +304,14 @@ function reducer(state: DemoState, action: Action): DemoState {
         sectorId: giver.sectorId, territoryId: giver.territoryId,
         type: "float_distribution", amount: action.amount,
         status: "completed", date: now, description: `Float sent to ${recv.name}`,
+        actorRole: "Finance",
       };
       const txRecv: DemoTransaction = {
         id: `TX-${Date.now()}-R`, agentId: recv.id, agentName: recv.name,
         sectorId: recv.sectorId, territoryId: recv.territoryId,
         type: "float_distribution", amount: action.amount,
         status: "completed", date: now, description: `Float received from ${giver.name}`,
+        actorRole: "Finance",
       };
 
       return {

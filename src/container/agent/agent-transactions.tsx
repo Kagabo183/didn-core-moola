@@ -1,370 +1,456 @@
-import { FC, Fragment, useEffect, useState, useCallback, useMemo } from "react";
+/**
+ * TRANSACTIONS — Read-only monitoring for all roles.
+ *
+ * Scope by role:
+ *   agent               → own transactions only
+ *   sector_champion     → sector-wide
+ *   territory_coordinator→ territory-wide
+ *   finance / ANM / super_admin → system-wide
+ */
+import { FC, Fragment, useMemo, useState } from "react";
 import Pageheader from "../../components/common/page-header/pageheader";
-import jsPDF from "jspdf";
+import { useAuth } from "../../components/common/contextapi";
+import { useDemoStore, fmtRWF, DemoTransaction } from "../../store/demoStore";
 import { getRowNumber, TABLE_NO_CELL_CLASS, TABLE_NO_HEADER_CLASS } from "../../lib/tableNumbering";
+import jsPDF from "jspdf";
+import * as XLSX from "xlsx";
 
-interface Txn {
-  id:            string;
-  type:          "cash-in" | "cash-out";
-  customerPhone: string;
-  amount:        number;
-  status:        "completed" | "pending" | "failed";
-  createdAt:     string;
-}
+// ─── Labels / colors ─────────────────────────────────────────────────────────
 
-const DEMO: Txn[] = [
-  { id:"TXN-0001", type:"cash-in",  customerPhone:"+250788001001", amount:15000, status:"completed", createdAt:"2026-04-22T09:15:00Z" },
-  { id:"TXN-0002", type:"cash-out", customerPhone:"+250788001002", amount:8000,  status:"completed", createdAt:"2026-04-22T08:50:00Z" },
-  { id:"TXN-0003", type:"cash-in",  customerPhone:"+250788001003", amount:5000,  status:"pending",   createdAt:"2026-04-22T08:10:00Z" },
-  { id:"TXN-0004", type:"cash-out", customerPhone:"+250788001004", amount:12000, status:"failed",    createdAt:"2026-04-21T17:45:00Z" },
-  { id:"TXN-0005", type:"cash-in",  customerPhone:"+250788001005", amount:20000, status:"completed", createdAt:"2026-04-21T15:30:00Z" },
-  { id:"TXN-0006", type:"cash-out", customerPhone:"+250788001006", amount:7500,  status:"completed", createdAt:"2026-04-20T14:00:00Z" },
-  { id:"TXN-0007", type:"cash-in",  customerPhone:"+250788001007", amount:30000, status:"completed", createdAt:"2026-04-20T11:20:00Z" },
-  { id:"TXN-0008", type:"cash-in",  customerPhone:"+250788001008", amount:10000, status:"completed", createdAt:"2026-04-19T10:00:00Z" },
-  { id:"TXN-0009", type:"cash-out", customerPhone:"+250788001009", amount:5000,  status:"failed",    createdAt:"2026-04-18T16:30:00Z" },
-  { id:"TXN-0010", type:"cash-in",  customerPhone:"+250788001010", amount:50000, status:"completed", createdAt:"2026-04-18T09:00:00Z" },
-];
-
-const fmt        = (n: number)  => `RWF ${n.toLocaleString()}`;
-const fmtDate    = (s: string)  => s ? new Date(s).toLocaleDateString("en-GB", { day:"2-digit", month:"short", year:"numeric" }) : "—";
-const fmtTime    = (s: string)  => s ? new Date(s).toLocaleTimeString("en-GB", { hour:"2-digit", minute:"2-digit" }) : "";
-const toYMD      = (s: string)  => s ? s.slice(0, 10) : "";
-
-const STATUS_CLS: Record<string, string> = {
-  completed: "bg-green-100 text-green-700 dark:bg-green-500/20 dark:text-green-400",
-  pending:   "bg-yellow-100 text-yellow-700 dark:bg-yellow-500/20 dark:text-yellow-400",
-  failed:    "bg-red-100 text-red-600 dark:bg-red-500/20 dark:text-red-400",
+const TX_TYPE_LABEL: Record<string, string> = {
+  cash_in:            "Cash In",
+  cash_out:           "Cash Out",
+  float_purchase:     "Float Purchase",
+  float_loan:         "Float Loan",
+  float_distribution: "Float Distribution",
 };
 
-const STATUS_LABEL: Record<string, string> = {
-  completed: "Completed",
-  pending:   "Pending",
-  failed:    "Failed",
+const TX_TYPE_COLOR: Record<string, string> = {
+  cash_in:            "bg-green-100 text-green-700",
+  cash_out:           "bg-red-100 text-red-700",
+  float_purchase:     "bg-blue-100 text-blue-700",
+  float_loan:         "bg-orange-100 text-orange-700",
+  float_distribution: "bg-purple-100 text-purple-700",
 };
 
-const TYPE_CLS: Record<string, string> = {
-  "cash-in":  "bg-emerald-100 text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-400",
-  "cash-out": "bg-orange-100 text-orange-700 dark:bg-orange-500/20 dark:text-orange-400",
+const STATUS_COLOR: Record<string, string> = {
+  completed: "bg-green-100 text-green-700",
+  pending:   "bg-yellow-100 text-yellow-700",
+  failed:    "bg-red-100 text-red-700",
 };
 
-const TYPE_LABEL: Record<string, string> = {
-  "cash-in":  "Customer Deposit",
-  "cash-out": "Customer Withdrawal",
+const ACTOR_ROLE: Record<string, string> = {
+  cash_in:            "Agent",
+  cash_out:           "Agent",
+  float_purchase:     "Agent",
+  float_loan:         "Finance",
+  float_distribution: "Finance / TC",
 };
+
+const getReceiver = (tx: DemoTransaction): string => {
+  if (tx.type === "float_distribution") {
+    if (tx.description?.includes("sent to")) {
+      const m = tx.description.match(/sent to (.+)/);
+      return m ? m[1] : "Agent";
+    }
+    if (tx.description?.includes("received from")) return tx.agentName;
+    return "Agent";
+  }
+  if (tx.type === "float_purchase") return "DDIN Float Mgmt";
+  if (tx.type === "float_loan")     return tx.agentName;
+  return "Customer";
+};
+
+// ─── KPI card ────────────────────────────────────────────────────────────────
+
+const KPI: FC<{ label: string; value: string; sub?: string; icon: string; color: string; bg: string }> = ({ label, value, sub, icon, color, bg }) => (
+  <div className={`${bg} rounded-xl p-4 flex items-center gap-3`}>
+    <div className={`w-10 h-10 rounded-xl bg-white/60 dark:bg-white/10 flex items-center justify-center flex-shrink-0`}>
+      <i className={`${icon} text-xl ${color}`}></i>
+    </div>
+    <div>
+      <p className={`text-lg font-bold leading-tight ${color}`}>{value}</p>
+      <p className="text-xs text-gray-500 dark:text-white/50">{label}</p>
+      {sub && <p className={`text-xs mt-0.5 opacity-70 ${color}`}>{sub}</p>}
+    </div>
+  </div>
+);
+
+// ─── Main component ───────────────────────────────────────────────────────────
+
+const PAGE_SIZE = 20;
 
 const AgentTransactions: FC = () => {
-  const [txns,    setTxns]    = useState<Txn[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [search,  setSearch]  = useState("");
-  const [typeF,   setTypeF]   = useState<"all" | "cash-in" | "cash-out">("all");
-  const [statusF, setStatusF] = useState<"all" | "completed" | "pending" | "failed">("all");
-  const [dateFrom,setDateFrom]= useState("");
-  const [dateTo,  setDateTo]  = useState("");
-  const [exporting, setExporting] = useState(false);
+  const { user } = useAuth();
+  const role = user?.role ?? "agent";
+  const { state } = useDemoStore();
 
-  const fetchTxns = useCallback(async () => {
-    setLoading(true);
-    try {
-      const raw   = localStorage.getItem("token");
-      const token = raw ? JSON.parse(raw) : null;
-      const res   = await fetch(
-        `${import.meta.env.VITE_API_BASE_URL || ""}/api/v1/agent/transactions`,
-        { headers: { Authorization: `Bearer ${token}` } },
-      );
-      if (!res.ok) throw new Error();
-      const json = await res.json();
-      setTxns((json.data ?? json).map((t: any) => ({
-        id:            String(t.id ?? ""),
-        type:          String(t.type ?? "cash-in") as "cash-in" | "cash-out",
-        customerPhone: String(t.customerPhone ?? t.phone ?? "—"),
-        amount:        Number(t.amount ?? 0),
-        status:        String(t.status ?? "completed") as Txn["status"],
-        createdAt:     String(t.createdAt ?? t.date ?? ""),
-      })));
-    } catch {
-      setTxns(DEMO);
-    } finally {
-      setLoading(false);
+  const isWide = role === "finance" || role === "super_admin" || role === "agent_network_manager";
+
+  // ── Filters ─────────────────────────────────────────────────────────────
+  const [filterStatus,    setFilterStatus]    = useState("all");
+  const [filterType,      setFilterType]      = useState("all");
+  const [filterTerritory, setFilterTerritory] = useState("all");
+  const [dateFrom,        setDateFrom]        = useState("");
+  const [dateTo,          setDateTo]          = useState("");
+  const [amtMin,          setAmtMin]          = useState("");
+  const [amtMax,          setAmtMax]          = useState("");
+  const [page,            setPage]            = useState(1);
+  const [search,          setSearch]          = useState("");
+
+  // ── Role-scoped base pool ────────────────────────────────────────────────
+  const baseTx = useMemo(() => {
+    let pool = state.transactions;
+    if (role === "agent") {
+      const myAgent = state.agents.find(a => a.id === user?.agentId) ?? state.agents[0];
+      pool = pool.filter(t => t.agentId === myAgent?.id);
+    } else if (role === "sector_champion") {
+      pool = pool.filter(t => t.sectorId === (user?.sectorId ?? state.sectors[0]?.id));
+    } else if (role === "territory_coordinator") {
+      pool = pool.filter(t => t.territoryId === (user?.territoryId ?? state.territories[0]?.id));
     }
-  }, []);
+    return pool;
+  }, [state.transactions, role, user, state.agents, state.sectors, state.territories]);
 
-  useEffect(() => { fetchTxns(); }, [fetchTxns]);
+  // ── Apply filters ────────────────────────────────────────────────────────
+  const filtered = useMemo(() => {
+    setPage(1);
+    return baseTx.filter(t => {
+      if (filterStatus !== "all" && t.status !== filterStatus) return false;
+      if (filterType   !== "all" && t.type   !== filterType)   return false;
+      if (filterTerritory !== "all" && t.territoryId !== filterTerritory) return false;
+      if (dateFrom && new Date(t.date) < new Date(dateFrom)) return false;
+      if (dateTo   && new Date(t.date) > new Date(dateTo + "T23:59:59")) return false;
+      const min = parseFloat(amtMin); if (!isNaN(min) && t.amount < min) return false;
+      const max = parseFloat(amtMax); if (!isNaN(max) && t.amount > max) return false;
+      if (search && !t.agentName.toLowerCase().includes(search.toLowerCase()) &&
+          !t.id.toLowerCase().includes(search.toLowerCase()) &&
+          !t.description?.toLowerCase().includes(search.toLowerCase())) return false;
+      return true;
+    });
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [baseTx, filterStatus, filterType, filterTerritory, dateFrom, dateTo, amtMin, amtMax, search]);
 
-  const visible = useMemo(() => txns.filter(t => {
-    if (typeF   !== "all" && t.type   !== typeF)   return false;
-    if (statusF !== "all" && t.status !== statusF) return false;
-    if (search && !t.customerPhone.includes(search) && !t.id.toLowerCase().includes(search.toLowerCase())) return false;
-    if (dateFrom && toYMD(t.createdAt) < dateFrom) return false;
-    if (dateTo   && toYMD(t.createdAt) > dateTo)   return false;
-    return true;
-  }), [txns, typeF, statusF, search, dateFrom, dateTo]);
+  // ── Pagination ───────────────────────────────────────────────────────────
+  const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
+  const paged = filtered.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
 
-  const totalIn   = visible.filter(t => t.type === "cash-in"  && t.status === "completed").reduce((s, t) => s + t.amount, 0);
-  const totalOut  = visible.filter(t => t.type === "cash-out" && t.status === "completed").reduce((s, t) => s + t.amount, 0);
-  const failed    = visible.filter(t => t.status === "failed").length;
+  // ── KPIs ────────────────────────────────────────────────────────────────
+  const completedVol   = filtered.filter(t => t.status === "completed").reduce((s, t) => s + t.amount, 0);
+  const completedCount = filtered.filter(t => t.status === "completed").length;
+  const pendingCount   = filtered.filter(t => t.status === "pending").length;
+  const failedCount    = filtered.filter(t => t.status === "failed").length;
+
+  // ── Export PDF ───────────────────────────────────────────────────────────
+  const exportPDF = () => {
+    const doc = new jsPDF();
+    const now = new Date().toLocaleString();
+    const pageWidth = doc.internal.pageSize.getWidth();
+
+    // Header band
+    doc.setFillColor(99, 102, 241);
+    doc.rect(0, 0, pageWidth, 36, "F");
+    doc.setTextColor(255, 255, 255);
+    doc.setFontSize(16);
+    doc.setFont("helvetica", "bold");
+    doc.text("MoolaCore — Transaction Report", 14, 14);
+    doc.setFontSize(9);
+    doc.setFont("helvetica", "normal");
+    doc.text(`Generated: ${now}  |  By: ${user?.name ?? "—"} (${role.replace(/_/g, " ")})`, 14, 24);
+    doc.text(`Filters: Status=${filterStatus} | Type=${filterType} | Records=${filtered.length}`, 14, 32);
+
+    doc.setTextColor(30, 30, 30);
+    let y = 48;
+
+    // Summary
+    doc.setFillColor(248, 250, 252);
+    doc.rect(14, y - 4, pageWidth - 28, 28, "F");
+    doc.setFontSize(9);
+    doc.setFont("helvetica", "bold");
+    doc.text("Summary", 18, y + 2);
+    doc.setFont("helvetica", "normal");
+    doc.text(`Total Volume (Completed): ${fmtRWF(completedVol)}`, 18, y + 10);
+    doc.text(`Completed: ${completedCount}  |  Pending: ${pendingCount}  |  Failed: ${failedCount}`, 18, y + 18);
+    y += 36;
+
+    // Table header
+    doc.setFillColor(99, 102, 241);
+    doc.setTextColor(255, 255, 255);
+    doc.rect(14, y, pageWidth - 28, 8, "F");
+    doc.setFontSize(8);
+    doc.setFont("helvetica", "bold");
+    doc.text("#",     16,  y + 5.5);
+    doc.text("Ref",   24,  y + 5.5);
+    doc.text("Actor", 60,  y + 5.5);
+    doc.text("Role",  110, y + 5.5);
+    doc.text("Type",  140, y + 5.5);
+    doc.text("Amount",170, y + 5.5);
+    doc.text("Status",195, y + 5.5);
+    y += 10;
+
+    doc.setTextColor(30, 30, 30);
+    doc.setFont("helvetica", "normal");
+    filtered.slice(0, 200).forEach((tx, i) => {
+      if (y > 272) { doc.addPage(); y = 20; }
+      if (i % 2 === 0) {
+        doc.setFillColor(248, 250, 252);
+        doc.rect(14, y - 1, pageWidth - 28, 7, "F");
+      }
+      doc.text(String(i + 1),               16,  y + 4.5);
+      doc.text(tx.id.substring(0, 14),       24,  y + 4.5);
+      doc.text(tx.agentName.substring(0, 22),60,  y + 4.5);
+      doc.text(ACTOR_ROLE[tx.type] ?? "Agent", 110, y + 4.5);
+      doc.text((TX_TYPE_LABEL[tx.type] ?? tx.type).substring(0, 18), 140, y + 4.5);
+      doc.text(fmtRWF(tx.amount),            170, y + 4.5);
+      doc.text(tx.status,                    195, y + 4.5);
+      y += 7;
+    });
+
+    doc.save(`transactions-report-${new Date().toISOString().split("T")[0]}.pdf`);
+  };
+
+  // ── Export Excel ─────────────────────────────────────────────────────────
+  const exportExcel = () => {
+    const rows = filtered.map((tx, i) => ({
+      "#":                 i + 1,
+      "Reference":         tx.id,
+      "Actor":             tx.agentName,
+      "Actor Role":        ACTOR_ROLE[tx.type] ?? "Agent",
+      "Receiver":          getReceiver(tx),
+      "Territory":         state.territories.find(t => t.id === tx.territoryId)?.name ?? "",
+      "Sector":            state.sectors.find(s => s.id === tx.sectorId)?.name ?? "",
+      "Type":              TX_TYPE_LABEL[tx.type] ?? tx.type,
+      "Amount (RWF)":      tx.amount,
+      "Status":            tx.status,
+      "Date":              new Date(tx.date).toLocaleString(),
+      "Description":       tx.description ?? "",
+    }));
+
+    const summary = [
+      { "Metric": "Total Transactions", "Value": filtered.length },
+      { "Metric": "Completed Volume",   "Value": completedVol    },
+      { "Metric": "Completed",          "Value": completedCount  },
+      { "Metric": "Pending",            "Value": pendingCount    },
+      { "Metric": "Failed",             "Value": failedCount     },
+      { "Metric": "Generated By",       "Value": `${user?.name ?? "—"} (${role})` },
+      { "Metric": "Generated At",       "Value": new Date().toLocaleString() },
+    ];
+
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(rows),    "Transactions");
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(summary), "Summary");
+    XLSX.writeFile(wb, `transactions-${new Date().toISOString().split("T")[0]}.xlsx`);
+  };
 
   const clearFilters = () => {
-    setSearch(""); setTypeF("all"); setStatusF("all"); setDateFrom(""); setDateTo("");
+    setFilterStatus("all"); setFilterType("all"); setFilterTerritory("all");
+    setDateFrom(""); setDateTo(""); setAmtMin(""); setAmtMax(""); setSearch("");
   };
 
-  const exportPDF = () => {
-    setExporting(true);
-    try {
-      const doc = new jsPDF({ orientation: "landscape", unit: "mm", format: "a4" });
-      const pageW  = doc.internal.pageSize.getWidth();
-      const margin = 14;
-
-      // ── Header ──────────────────────────────────────────────────────────
-      doc.setFillColor(59, 130, 246);
-      doc.rect(0, 0, pageW, 20, "F");
-      doc.setFontSize(14);
-      doc.setFont("helvetica", "bold");
-      doc.setTextColor(255, 255, 255);
-      doc.text("Transaction History", margin, 13);
-
-      doc.setFontSize(9);
-      doc.setFont("helvetica", "normal");
-      doc.setTextColor(80, 80, 80);
-      const rangeText = dateFrom || dateTo ? `Period: ${dateFrom || "start"} → ${dateTo || "today"}` : "All dates";
-      doc.text(rangeText, margin, 28);
-      doc.text(`Exported: ${new Date().toLocaleString()}`, margin, 34);
-      doc.text(`Records: ${visible.length}`, margin, 40);
-
-      // ── Summary ──────────────────────────────────────────────────────────
-      doc.setFont("helvetica", "bold");
-      doc.setTextColor(34, 197, 94);
-      doc.text(`Cash-In: ${fmt(totalIn)}`, margin, 50);
-      doc.setTextColor(249, 115, 22);
-      doc.text(`Cash-Out: ${fmt(totalOut)}`, margin + 70, 50);
-      doc.setTextColor(239, 68, 68);
-      doc.text(`Failed: ${failed}`, margin + 140, 50);
-      doc.setTextColor(0, 0, 0);
-
-      // ── Table ─────────────────────────────────────────────────────────────
-      const cols   = [30, 45, 35, 55, 30, 20, 30];
-      const heads  = ["Ref No.", "Type", "Amount (RWF)", "Customer Phone", "Date", "Time", "Status"];
-      let y        = 58;
-      const rowH   = 8;
-
-      // Header row
-      doc.setFillColor(59, 130, 246);
-      doc.rect(margin, y, pageW - margin * 2, rowH, "F");
-      doc.setFontSize(8);
-      doc.setFont("helvetica", "bold");
-      doc.setTextColor(255, 255, 255);
-      let x = margin + 2;
-      heads.forEach((h, i) => { doc.text(h, x, y + 5.5); x += cols[i]; });
-
-      y += rowH;
-
-      // Data rows
-      doc.setFont("helvetica", "normal");
-      visible.slice(0, 200).forEach((t, idx) => {
-        if (y > doc.internal.pageSize.getHeight() - 20) {
-          doc.addPage();
-          y = 14;
-        }
-        doc.setFillColor(idx % 2 === 0 ? 248 : 255, idx % 2 === 0 ? 250 : 255, idx % 2 === 0 ? 252 : 255);
-        doc.rect(margin, y, pageW - margin * 2, rowH, "F");
-        doc.setTextColor(50, 50, 50);
-        x = margin + 2;
-        const row = [
-          t.id,
-          TYPE_LABEL[t.type] ?? t.type,
-          t.amount.toLocaleString(),
-          t.customerPhone,
-          fmtDate(t.createdAt),
-          fmtTime(t.createdAt),
-          STATUS_LABEL[t.status] ?? t.status,
-        ];
-        row.forEach((cell, i) => {
-          const cellText = doc.splitTextToSize(String(cell), cols[i] - 3)[0] ?? "";
-          doc.text(cellText, x, y + 5.5);
-          x += cols[i];
-        });
-        // thin row border
-        doc.setDrawColor(230, 230, 230);
-        doc.line(margin, y + rowH, margin + (pageW - margin * 2), y + rowH);
-        y += rowH;
-      });
-
-      doc.save(`transactions_${dateFrom || "all"}_${dateTo || "all"}.pdf`);
-    } finally {
-      setExporting(false);
-    }
-  };
+  const hasFilters = filterStatus !== "all" || filterType !== "all" || filterTerritory !== "all" ||
+    dateFrom || dateTo || amtMin || amtMax || search;
 
   return (
     <Fragment>
-      <Pageheader currentpage="Activity" activepage="My Workspace" mainpage="Activity" />
+      <Pageheader currentpage="Transactions" activepage="Finance" mainpage="Transactions" />
 
       <div className="space-y-5">
 
-        {/* ── KPIs ── */}
-        <div className="grid grid-cols-3 gap-4">
-          {[
-            { label: "Total Cash-In",  value: fmt(totalIn),   icon: "bx bx-trending-up",   bg: "bg-emerald-50 dark:bg-emerald-900/20", ic: "text-emerald-600", border: "border-emerald-100 dark:border-emerald-800" },
-            { label: "Total Cash-Out", value: fmt(totalOut),  icon: "bx bx-trending-down",  bg: "bg-orange-50 dark:bg-orange-900/20",   ic: "text-orange-600",  border: "border-orange-100 dark:border-orange-800"   },
-            { label: "Failed",         value: failed,          icon: "bx bx-error-circle",   bg: "bg-red-50 dark:bg-red-900/20",         ic: "text-red-500",     border: "border-red-100 dark:border-red-800"         },
-          ].map(k => (
-            <div key={k.label} className={`${k.bg} border ${k.border} rounded-[14px] p-4 flex items-center gap-3`}>
-              <div className={`w-9 h-9 rounded-xl bg-white/60 dark:bg-white/10 flex items-center justify-center flex-shrink-0 ${k.ic}`}>
-                <i className={`${k.icon} text-lg`}></i>
-              </div>
-              <div>
-                <p className="text-lg font-extrabold text-gray-900 dark:text-white leading-tight">{k.value}</p>
-                <p className="text-xs text-gray-500 dark:text-zinc-400">{k.label}</p>
-              </div>
-            </div>
-          ))}
+        {/* KPI Strip */}
+        <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+          <KPI label="Total Transactions" value={String(filtered.length)}  icon="bx bx-receipt"      color="text-indigo-700" bg="bg-indigo-50 dark:bg-indigo-500/10" />
+          <KPI label="Completed Volume"   value={fmtRWF(completedVol)}      icon="bx bx-transfer-alt" color="text-green-700"  bg="bg-green-50 dark:bg-green-500/10"  />
+          <KPI label="Pending"            value={String(pendingCount)}       icon="bx bx-time"         color="text-amber-700"  bg="bg-amber-50 dark:bg-amber-500/10"  />
+          <KPI label="Failed"             value={String(failedCount)}        icon="bx bx-x-circle"     color="text-red-700"    bg="bg-red-50 dark:bg-red-500/10"      />
         </div>
 
-        {/* ── Filters ── */}
-        <div className="bg-white dark:bg-zinc-900 rounded-[14px] border border-gray-100 dark:border-zinc-700 shadow-sm p-4 space-y-3">
-          <div className="flex flex-col sm:flex-row gap-3">
+        {/* Filter Panel */}
+        <div className="bg-white dark:bg-bodybg2 rounded-xl border border-gray-100 dark:border-defaultborder/10 p-4 shadow-sm">
+          <div className="flex flex-wrap gap-3 items-end">
+
             {/* Search */}
-            <div className="relative flex-1">
-              <i className="bx bx-search absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 text-lg"></i>
-              <input
-                className="w-full pl-9 pr-4 py-2 rounded-xl border border-gray-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-sm text-gray-800 dark:text-white focus:ring-2 focus:ring-blue-500/30 focus:border-blue-500 outline-none"
-                placeholder="Search by phone or reference…"
-                value={search}
-                onChange={e => setSearch(e.target.value)}
-              />
+            <div className="flex-1 min-w-[160px]">
+              <label className="text-xs font-semibold text-gray-500 dark:text-white/50 mb-1 block">Search</label>
+              <div className="relative">
+                <i className="bx bx-search absolute left-3 top-1/2 -translate-y-1/2 text-gray-400"></i>
+                <input value={search} onChange={e => setSearch(e.target.value)}
+                  placeholder="Actor, ID, description…"
+                  className="w-full border border-gray-200 dark:border-defaultborder/20 dark:bg-bodybg dark:text-white rounded-lg pl-9 pr-3 py-2 text-sm focus:ring-2 focus:ring-indigo-300 outline-none" />
+              </div>
             </div>
-            {/* Type */}
-            <select
-              value={typeF}
-              onChange={e => setTypeF(e.target.value as any)}
-              className="px-3 py-2 rounded-xl border border-gray-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-sm text-gray-700 dark:text-white focus:ring-2 focus:ring-blue-500/30 outline-none"
-            >
-              <option value="all">All types</option>
-              <option value="cash-in">Deposits</option>
-              <option value="cash-out">Withdrawals</option>
-            </select>
+
             {/* Status */}
-            <select
-              value={statusF}
-              onChange={e => setStatusF(e.target.value as any)}
-              className="px-3 py-2 rounded-xl border border-gray-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-sm text-gray-700 dark:text-white focus:ring-2 focus:ring-blue-500/30 outline-none"
-            >
-              <option value="all">All statuses</option>
-              <option value="completed">Completed</option>
-              <option value="pending">Pending</option>
-              <option value="failed">Failed</option>
-            </select>
-          </div>
-
-          {/* Date range + actions */}
-          <div className="flex flex-col sm:flex-row gap-3 items-center">
-            <div className="flex items-center gap-2 flex-1">
-              <div className="relative flex-1">
-                <label className="absolute left-3 top-1 text-[10px] font-semibold text-gray-400 uppercase tracking-wider">From</label>
-                <input
-                  type="date"
-                  value={dateFrom}
-                  onChange={e => setDateFrom(e.target.value)}
-                  className="w-full pt-5 pb-2 px-3 rounded-xl border border-gray-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-sm text-gray-800 dark:text-white focus:ring-2 focus:ring-blue-500/30 focus:border-blue-500 outline-none"
-                />
-              </div>
-              <span className="text-gray-400 flex-shrink-0">—</span>
-              <div className="relative flex-1">
-                <label className="absolute left-3 top-1 text-[10px] font-semibold text-gray-400 uppercase tracking-wider">To</label>
-                <input
-                  type="date"
-                  value={dateTo}
-                  onChange={e => setDateTo(e.target.value)}
-                  className="w-full pt-5 pb-2 px-3 rounded-xl border border-gray-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-sm text-gray-800 dark:text-white focus:ring-2 focus:ring-blue-500/30 focus:border-blue-500 outline-none"
-                />
-              </div>
+            <div className="min-w-[120px]">
+              <label className="text-xs font-semibold text-gray-500 dark:text-white/50 mb-1 block">Status</label>
+              <select value={filterStatus} onChange={e => setFilterStatus(e.target.value)}
+                className="w-full border border-gray-200 dark:border-defaultborder/20 dark:bg-bodybg dark:text-white rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-indigo-300 outline-none">
+                <option value="all">All Statuses</option>
+                <option value="completed">Completed</option>
+                <option value="pending">Pending</option>
+                <option value="failed">Failed</option>
+              </select>
             </div>
 
-            <div className="flex gap-2 flex-shrink-0">
-              <button
-                onClick={clearFilters}
-                className="px-4 py-2 rounded-xl border border-gray-200 dark:border-zinc-700 text-gray-600 dark:text-zinc-300 text-sm font-medium hover:bg-gray-50 dark:hover:bg-zinc-800 transition flex items-center gap-1.5"
-              >
-                <i className="bx bx-x text-base"></i> Clear
+            {/* Type */}
+            <div className="min-w-[150px]">
+              <label className="text-xs font-semibold text-gray-500 dark:text-white/50 mb-1 block">Type</label>
+              <select value={filterType} onChange={e => setFilterType(e.target.value)}
+                className="w-full border border-gray-200 dark:border-defaultborder/20 dark:bg-bodybg dark:text-white rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-indigo-300 outline-none">
+                <option value="all">All Types</option>
+                {Object.entries(TX_TYPE_LABEL).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+              </select>
+            </div>
+
+            {/* Territory (finance/admin/ANM only) */}
+            {isWide && (
+              <div className="min-w-[150px]">
+                <label className="text-xs font-semibold text-gray-500 dark:text-white/50 mb-1 block">Territory</label>
+                <select value={filterTerritory} onChange={e => setFilterTerritory(e.target.value)}
+                  className="w-full border border-gray-200 dark:border-defaultborder/20 dark:bg-bodybg dark:text-white rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-indigo-300 outline-none">
+                  <option value="all">All Territories</option>
+                  {state.territories.map(t => <option key={t.id} value={t.id}>{t.name}</option>)}
+                </select>
+              </div>
+            )}
+
+            {/* Date from */}
+            <div className="min-w-[130px]">
+              <label className="text-xs font-semibold text-gray-500 dark:text-white/50 mb-1 block">From</label>
+              <input type="date" value={dateFrom} onChange={e => setDateFrom(e.target.value)}
+                className="w-full border border-gray-200 dark:border-defaultborder/20 dark:bg-bodybg dark:text-white rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-indigo-300 outline-none" />
+            </div>
+
+            {/* Date to */}
+            <div className="min-w-[130px]">
+              <label className="text-xs font-semibold text-gray-500 dark:text-white/50 mb-1 block">To</label>
+              <input type="date" value={dateTo} onChange={e => setDateTo(e.target.value)}
+                className="w-full border border-gray-200 dark:border-defaultborder/20 dark:bg-bodybg dark:text-white rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-indigo-300 outline-none" />
+            </div>
+
+            {/* Amount range */}
+            <div className="min-w-[110px]">
+              <label className="text-xs font-semibold text-gray-500 dark:text-white/50 mb-1 block">Min (RWF)</label>
+              <input type="number" value={amtMin} onChange={e => setAmtMin(e.target.value)}
+                placeholder="0"
+                className="w-full border border-gray-200 dark:border-defaultborder/20 dark:bg-bodybg dark:text-white rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-indigo-300 outline-none" />
+            </div>
+            <div className="min-w-[110px]">
+              <label className="text-xs font-semibold text-gray-500 dark:text-white/50 mb-1 block">Max (RWF)</label>
+              <input type="number" value={amtMax} onChange={e => setAmtMax(e.target.value)}
+                placeholder="∞"
+                className="w-full border border-gray-200 dark:border-defaultborder/20 dark:bg-bodybg dark:text-white rounded-lg px-3 py-2 text-sm focus:ring-2 focus:ring-indigo-300 outline-none" />
+            </div>
+
+            {/* Actions */}
+            <div className="flex gap-2 items-end pb-0.5">
+              {hasFilters && (
+                <button onClick={clearFilters}
+                  className="px-3 py-2 border border-gray-200 dark:border-defaultborder/20 text-gray-500 dark:text-white/50 rounded-lg text-sm hover:bg-gray-50 dark:hover:bg-bodybg transition">
+                  Clear
+                </button>
+              )}
+              <button onClick={exportPDF}
+                className="px-3 py-2 bg-indigo-600 text-white rounded-lg text-sm font-semibold hover:bg-indigo-700 flex items-center gap-1.5 transition">
+                <i className="bx bx-file-pdf text-base"></i>PDF
               </button>
-              <button
-                onClick={fetchTxns}
-                className="px-4 py-2 rounded-xl bg-gray-100 dark:bg-zinc-800 hover:bg-gray-200 dark:hover:bg-zinc-700 text-gray-700 dark:text-zinc-300 text-sm font-medium transition flex items-center gap-1.5"
-              >
-                <i className="bx bx-refresh text-base"></i> Refresh
-              </button>
-              <button
-                onClick={exportPDF}
-                disabled={exporting || visible.length === 0}
-                className="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold transition flex items-center gap-1.5 disabled:opacity-40 disabled:cursor-not-allowed"
-              >
-                {exporting
-                  ? <><i className="bx bx-loader-alt animate-spin text-base"></i> Exporting…</>
-                  : <><i className="bx bx-download text-base"></i> Export PDF</>
-                }
+              <button onClick={exportExcel}
+                className="px-3 py-2 bg-green-600 text-white rounded-lg text-sm font-semibold hover:bg-green-700 flex items-center gap-1.5 transition">
+                <i className="bx bx-spreadsheet text-base"></i>Excel
               </button>
             </div>
           </div>
+
+          <p className="text-xs text-gray-400 mt-3">
+            Showing <strong className="text-gray-700 dark:text-white">{paged.length}</strong> of{" "}
+            <strong className="text-gray-700 dark:text-white">{filtered.length}</strong> transactions
+          </p>
         </div>
 
-        {/* ── Table ── */}
-        <div className="bg-white dark:bg-zinc-900 rounded-[14px] border border-gray-100 dark:border-zinc-700 shadow-sm overflow-hidden">
-          {loading ? (
-            <div className="flex justify-center py-16">
-              <div className="w-8 h-8 border-4 border-blue-600 border-t-transparent rounded-full animate-spin"></div>
-            </div>
-          ) : visible.length === 0 ? (
-            <div className="flex flex-col items-center py-16 text-gray-400 dark:text-zinc-500">
-              <i className="bx bx-list-ul text-5xl mb-3"></i>
-              <p className="text-sm font-medium">No records match your filters</p>
-              <button onClick={clearFilters} className="mt-3 text-sm text-blue-600 dark:text-blue-400 hover:underline">
-                Clear filters
-              </button>
-            </div>
-          ) : (
-            <>
-              <div className="px-4 py-3 bg-gray-50 dark:bg-zinc-800 border-b border-gray-100 dark:border-zinc-700 flex items-center justify-between">
-                <span className="text-xs text-gray-500 dark:text-zinc-400 font-medium">{visible.length} records</span>
-                <span className="text-xs text-gray-400 dark:text-zinc-500">Showing {Math.min(visible.length, 100)} of {visible.length}</span>
-              </div>
-              <div className="overflow-x-auto">
-                <table className="w-full text-sm">
-                  <thead>
-                    <tr className="border-b border-gray-100 dark:border-zinc-700">
-                      <th className={TABLE_NO_HEADER_CLASS}>No.</th>
-                      {["Ref No.", "Type", "Amount", "Customer", "Date", "Time", "Status"].map(h => (
-                        <th key={h} className="px-4 py-3 text-left text-xs font-semibold text-gray-500 dark:text-zinc-400 uppercase tracking-wide whitespace-nowrap">{h}</th>
-                      ))}
+        {/* Table */}
+        <div className="bg-white dark:bg-bodybg2 rounded-xl border border-gray-100 dark:border-defaultborder/10 shadow-sm overflow-hidden">
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead className="bg-gray-50 dark:bg-bodybg border-b border-gray-100 dark:border-defaultborder/10">
+                <tr>
+                  <th className={TABLE_NO_HEADER_CLASS}>#</th>
+                  <th className="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase tracking-wide whitespace-nowrap">Reference</th>
+                  <th className="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase tracking-wide whitespace-nowrap">Actor</th>
+                  <th className="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase tracking-wide whitespace-nowrap">Actor Role</th>
+                  <th className="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase tracking-wide whitespace-nowrap">Receiver</th>
+                  {isWide && <th className="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase tracking-wide whitespace-nowrap">Territory</th>}
+                  <th className="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase tracking-wide whitespace-nowrap">Type</th>
+                  <th className="px-4 py-3 text-right text-xs font-semibold text-gray-500 uppercase tracking-wide whitespace-nowrap">Amount</th>
+                  <th className="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase tracking-wide whitespace-nowrap">Status</th>
+                  <th className="px-4 py-3 text-left text-xs font-semibold text-gray-500 uppercase tracking-wide whitespace-nowrap">Date</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-gray-50 dark:divide-defaultborder/5">
+                {paged.length === 0 ? (
+                  <tr>
+                    <td colSpan={isWide ? 10 : 9} className="py-16 text-center text-gray-400">
+                      <i className="bx bx-receipt text-4xl mb-2 block"></i>
+                      No transactions match the current filters.
+                    </td>
+                  </tr>
+                ) : paged.map((tx, i) => {
+                  const ter = state.territories.find(t => t.id === tx.territoryId);
+                  return (
+                    <tr key={tx.id} className="hover:bg-gray-50 dark:hover:bg-bodybg transition-colors">
+                      <td className={TABLE_NO_CELL_CLASS}>{getRowNumber(i, page, PAGE_SIZE)}</td>
+                      <td className="px-4 py-3 font-mono text-xs text-gray-400 whitespace-nowrap">{tx.id}</td>
+                      <td className="px-4 py-3 font-medium text-gray-800 dark:text-white whitespace-nowrap">{tx.agentName}</td>
+                      <td className="px-4 py-3 whitespace-nowrap">
+                        <span className="text-xs font-semibold text-gray-500 dark:text-white/50">{ACTOR_ROLE[tx.type] ?? "Agent"}</span>
+                      </td>
+                      <td className="px-4 py-3 text-xs text-gray-500 dark:text-white/60 whitespace-nowrap">{getReceiver(tx)}</td>
+                      {isWide && <td className="px-4 py-3 text-xs text-gray-500 whitespace-nowrap">{ter?.name ?? "—"}</td>}
+                      <td className="px-4 py-3 whitespace-nowrap">
+                        <span className={`px-2 py-0.5 rounded-full text-xs font-semibold ${TX_TYPE_COLOR[tx.type] ?? "bg-gray-100 text-gray-600"}`}>
+                          {TX_TYPE_LABEL[tx.type] ?? tx.type}
+                        </span>
+                      </td>
+                      <td className="px-4 py-3 text-right font-semibold text-gray-800 dark:text-white whitespace-nowrap">{fmtRWF(tx.amount)}</td>
+                      <td className="px-4 py-3 whitespace-nowrap">
+                        <span className={`px-2 py-0.5 rounded-full text-xs font-semibold ${STATUS_COLOR[tx.status] ?? "bg-gray-100 text-gray-600"}`}>
+                          {tx.status}
+                        </span>
+                      </td>
+                      <td className="px-4 py-3 text-xs text-gray-400 whitespace-nowrap">
+                        {new Date(tx.date).toLocaleDateString("en", { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })}
+                      </td>
                     </tr>
-                  </thead>
-                  <tbody className="divide-y divide-gray-50 dark:divide-zinc-800">
-                    {visible.slice(0, 100).map((t, index) => (
-                      <tr key={t.id} className="hover:bg-gray-50 dark:hover:bg-zinc-800/50 transition">
-                        <td className={TABLE_NO_CELL_CLASS}>{getRowNumber(index, 1, Math.min(visible.length, 100) || 1)}</td>
-                        <td className="px-4 py-3 font-mono text-xs text-gray-400 dark:text-zinc-500 whitespace-nowrap">{t.id}</td>
-                        <td className="px-4 py-3">
-                          <span className={`text-xs font-medium px-2 py-0.5 rounded-full ${TYPE_CLS[t.type] ?? ""}`}>
-                            {TYPE_LABEL[t.type] ?? t.type}
-                          </span>
-                        </td>
-                        <td className="px-4 py-3 font-bold text-gray-900 dark:text-white whitespace-nowrap">
-                          <span className={t.type === "cash-in" ? "text-emerald-600" : "text-orange-600"}>
-                            {t.type === "cash-in" ? "+" : "-"}{fmt(t.amount)}
-                          </span>
-                        </td>
-                        <td className="px-4 py-3 text-gray-600 dark:text-zinc-300 whitespace-nowrap">{t.customerPhone}</td>
-                        <td className="px-4 py-3 text-gray-500 dark:text-zinc-400 text-xs whitespace-nowrap">{fmtDate(t.createdAt)}</td>
-                        <td className="px-4 py-3 text-gray-400 dark:text-zinc-500 text-xs whitespace-nowrap">{fmtTime(t.createdAt)}</td>
-                        <td className="px-4 py-3">
-                          <span className={`text-xs font-semibold px-2 py-0.5 rounded-full ${STATUS_CLS[t.status] ?? ""}`}>
-                            {STATUS_LABEL[t.status] ?? t.status}
-                          </span>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+
+          {/* Pagination */}
+          {totalPages > 1 && (
+            <div className="flex items-center justify-between px-4 py-3 border-t border-gray-100 dark:border-defaultborder/10">
+              <p className="text-xs text-gray-400">
+                Page <strong>{page}</strong> of <strong>{totalPages}</strong>
+              </p>
+              <div className="flex gap-1">
+                <button onClick={() => setPage(p => Math.max(1, p - 1))} disabled={page === 1}
+                  className="px-3 py-1.5 rounded-lg text-xs font-semibold border border-gray-200 dark:border-defaultborder/20 text-gray-600 dark:text-white/60 disabled:opacity-40 hover:bg-gray-50 dark:hover:bg-bodybg transition">
+                  ‹ Prev
+                </button>
+                {Array.from({ length: Math.min(5, totalPages) }, (_, i) => {
+                  const p = Math.max(1, Math.min(totalPages - 4, page - 2)) + i;
+                  return (
+                    <button key={p} onClick={() => setPage(p)}
+                      className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition ${p === page ? "bg-indigo-600 text-white" : "border border-gray-200 dark:border-defaultborder/20 text-gray-600 dark:text-white/60 hover:bg-gray-50 dark:hover:bg-bodybg"}`}>
+                      {p}
+                    </button>
+                  );
+                })}
+                <button onClick={() => setPage(p => Math.min(totalPages, p + 1))} disabled={page === totalPages}
+                  className="px-3 py-1.5 rounded-lg text-xs font-semibold border border-gray-200 dark:border-defaultborder/20 text-gray-600 dark:text-white/60 disabled:opacity-40 hover:bg-gray-50 dark:hover:bg-bodybg transition">
+                  Next ›
+                </button>
               </div>
-            </>
+            </div>
           )}
         </div>
 

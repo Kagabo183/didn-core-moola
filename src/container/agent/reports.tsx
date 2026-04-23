@@ -1,310 +1,404 @@
 /**
- * REPORTS
- *
- * Summary report page for master_agent (and admin with their own version).
- * Pulls from:
- *   GET /api/v1/agent/transactions  — transaction history
- *   GET /api/v1/agent/float/balance — current float
- *
- * Falls back to demo data if API is unavailable.
+ * REPORTS — Network summary report.
+ * Accessible by: ANM, TC, SC, Finance, Super Admin.
+ * Data from demoStore — real agents, transactions, float.
  */
-import { FC, Fragment, useEffect, useState, useCallback } from "react";
+import { FC, Fragment, useMemo, useState } from "react";
 import Pageheader from "../../components/common/page-header/pageheader";
 import { useAuth } from "../../components/common/contextapi";
+import { useDemoStore, fmtRWF, fmtK } from "../../store/demoStore";
 import { getRowNumber, TABLE_NO_CELL_CLASS, TABLE_NO_HEADER_CLASS } from "../../lib/tableNumbering";
+import jsPDF from "jspdf";
+import * as XLSX from "xlsx";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
-interface Txn {
-  id:            string;
-  type:          "cash-in" | "cash-out" | "distribution" | string;
-  customerPhone: string;
-  amount:        number;
-  status:        "completed" | "pending" | "failed" | string;
-  createdAt:     string;
-}
 
-// ─── Helpers ─────────────────────────────────────────────────────────────────
-const fmtRWF = (n: number) => `RWF ${n.toLocaleString()}`;
-
-const DEMO_TXNS: Txn[] = [
-  { id:"TXN-0001", type:"cash-in",      customerPhone:"+250788001001", amount:15000, status:"completed", createdAt:"2026-04-22T09:15:00Z" },
-  { id:"TXN-0002", type:"cash-out",     customerPhone:"+250788001002", amount:8000,  status:"completed", createdAt:"2026-04-22T08:50:00Z" },
-  { id:"TXN-0003", type:"distribution", customerPhone:"AGT-1002",      amount:25000, status:"completed", createdAt:"2026-04-22T08:20:00Z" },
-  { id:"TXN-0004", type:"cash-in",      customerPhone:"+250788001003", amount:20000, status:"completed", createdAt:"2026-04-21T17:10:00Z" },
-  { id:"TXN-0005", type:"cash-out",     customerPhone:"+250788001004", amount:12000, status:"failed",    createdAt:"2026-04-21T15:45:00Z" },
-  { id:"TXN-0006", type:"cash-in",      customerPhone:"+250788001005", amount:5000,  status:"completed", createdAt:"2026-04-21T14:30:00Z" },
-  { id:"TXN-0007", type:"cash-out",     customerPhone:"+250788001006", amount:30000, status:"completed", createdAt:"2026-04-21T11:00:00Z" },
-  { id:"TXN-0008", type:"distribution", customerPhone:"AGT-1003",      amount:10000, status:"completed", createdAt:"2026-04-20T10:00:00Z" },
-];
-
-const TYPE_BADGE: Record<string, string> = {
-  "cash-in":      "bg-green-100 text-green-700 dark:bg-green-500/20 dark:text-green-400",
-  "cash-out":     "bg-red-100 text-red-700 dark:bg-red-500/20 dark:text-red-400",
-  "distribution": "bg-blue-100 text-blue-700 dark:bg-blue-500/20 dark:text-blue-400",
+const TX_TYPE_LABEL: Record<string, string> = {
+  cash_in:            "Cash In",
+  cash_out:           "Cash Out",
+  float_purchase:     "Float Purchase",
+  float_loan:         "Float Loan",
+  float_distribution: "Float Distribution",
 };
 
-const STATUS_BADGE: Record<string, string> = {
-  completed: "bg-green-100 text-green-700",
-  pending:   "bg-yellow-100 text-yellow-700",
-  failed:    "bg-red-100 text-red-700",
+const TX_TYPE_COLOR: Record<string, string> = {
+  cash_in:            "bg-green-100 text-green-700",
+  cash_out:           "bg-red-100 text-red-700",
+  float_purchase:     "bg-blue-100 text-blue-700",
+  float_loan:         "bg-orange-100 text-orange-700",
+  float_distribution: "bg-purple-100 text-purple-700",
 };
 
-// ─── Simple bar chart (CSS-only) ─────────────────────────────────────────────
-const BarChart: FC<{ data: { label: string; cashIn: number; cashOut: number }[] }> = ({ data }) => {
-  const maxVal = Math.max(...data.flatMap(d => [d.cashIn, d.cashOut]), 1);
-  return (
-    <div className="flex items-end gap-3 h-32 px-2">
-      {data.map(d => (
-        <div key={d.label} className="flex-1 flex flex-col items-center gap-1">
-          <div className="flex items-end gap-0.5 h-24 w-full justify-center">
-            <div
-              className="w-1/3 bg-green-400 rounded-t transition-all"
-              style={{ height: `${(d.cashIn / maxVal) * 100}%` }}
-              title={`Cash In: ${fmtRWF(d.cashIn)}`}
-            />
-            <div
-              className="w-1/3 bg-red-400 rounded-t transition-all"
-              style={{ height: `${(d.cashOut / maxVal) * 100}%` }}
-              title={`Cash Out: ${fmtRWF(d.cashOut)}`}
-            />
-          </div>
-          <span className="text-[10px] text-gray-400 dark:text-zinc-500 leading-none">{d.label}</span>
-        </div>
-      ))}
-    </div>
-  );
-};
+type Period = "today" | "week" | "month";
 
 // ─── Component ────────────────────────────────────────────────────────────────
+
 const Reports: FC = () => {
   const { user } = useAuth();
-  const [txns,    setTxns]   = useState<Txn[]>([]);
-  const [loading, setLoading]= useState(true);
-  const [balance, setBalance]= useState<number>(0);
-  const [period,  setPeriod] = useState<"today" | "week" | "month">("week");
+  const role = user?.role ?? "agent_network_manager";
 
-  const fetchData = useCallback(async () => {
-    setLoading(true);
-    try {
-      const raw   = localStorage.getItem("token");
-      const token = raw ? JSON.parse(raw) : null;
-      const headers = { Authorization: `Bearer ${token}` };
-      const base  = import.meta.env.VITE_API_BASE_URL || "";
+  const {
+    state,
+    getTodayTx, getWeekTx, getMonthTx,
+    getAgentsBySector, getAgentsByTerritory,
+    getNetworkFloatTotal,
+  } = useDemoStore();
 
-      const [txnRes, balRes] = await Promise.allSettled([
-        fetch(`${base}/api/v1/agent/transactions`, { headers }),
-        fetch(`${base}/api/v1/agent/float/balance`, { headers }),
-      ]);
+  const [period, setPeriod] = useState<Period>("week");
 
-      if (txnRes.status === "fulfilled" && txnRes.value.ok) {
-        const json = await txnRes.value.json();
-        setTxns((json.data ?? json).map((t: any) => ({
-          id:            String(t.id ?? ""),
-          type:          String(t.type ?? ""),
-          customerPhone: String(t.customerPhone ?? t.phone ?? "—"),
-          amount:        Number(t.amount ?? 0),
-          status:        String(t.status ?? "completed"),
-          createdAt:     String(t.createdAt ?? t.date ?? ""),
-        })));
-      } else {
-        setTxns(DEMO_TXNS);
-      }
+  // ── Role-scoped agent pool ───────────────────────────────────────────────
+  const scopedAgents = useMemo(() => {
+    if (role === "sector_champion")       return getAgentsBySector(user?.sectorId ?? "SEC-01");
+    if (role === "territory_coordinator") return getAgentsByTerritory(user?.territoryId ?? "TER-01");
+    return state.agents;
+  }, [role, user, state.agents, getAgentsBySector, getAgentsByTerritory]);
 
-      if (balRes.status === "fulfilled" && balRes.value.ok) {
-        const json = await balRes.value.json();
-        setBalance(Number(json.data?.balance ?? json.balance ?? 0));
-      } else {
-        setBalance(89500);
-      }
-    } catch {
-      setTxns(DEMO_TXNS);
-      setBalance(89500);
-    } finally {
-      setLoading(false);
-    }
-  }, []);
+  const agentIds = new Set(scopedAgents.map(a => a.id));
 
-  useEffect(() => { fetchData(); }, [fetchData]);
+  // ── Period transactions ──────────────────────────────────────────────────
+  const allTx = period === "today" ? getTodayTx() : period === "week" ? getWeekTx() : getMonthTx();
+  const scopedTx = allTx.filter(t => agentIds.has(t.agentId));
 
-  // ── Filter by period ────────────────────────────────────────────────────
-  const now    = new Date();
-  const cutoff = new Date(
-    period === "today" ? now.toDateString() :
-    period === "week"  ? new Date(now.getTime() - 7  * 86400000).toISOString() :
-                         new Date(now.getTime() - 30 * 86400000).toISOString(),
-  );
+  const completedTx = scopedTx.filter(t => t.status === "completed");
+  const failedTx    = scopedTx.filter(t => t.status === "failed");
+  const pendingTx   = scopedTx.filter(t => t.status === "pending");
 
-  const filtered = txns.filter(t => {
-    if (!t.createdAt) return true;
-    return new Date(t.createdAt) >= cutoff;
-  });
+  const totalVol    = completedTx.reduce((s, t) => s + t.amount, 0);
+  const successPct  = scopedTx.length ? Math.round((completedTx.length / scopedTx.length) * 100) : 0;
 
-  // ── KPIs ────────────────────────────────────────────────────────────────
-  const totalCashIn   = filtered.filter(t => t.type === "cash-in"  && t.status === "completed").reduce((s, t) => s + t.amount, 0);
-  const totalCashOut  = filtered.filter(t => t.type === "cash-out" && t.status === "completed").reduce((s, t) => s + t.amount, 0);
-  const totalDist     = filtered.filter(t => t.type === "distribution").reduce((s, t) => s + t.amount, 0);
-  const failCount     = filtered.filter(t => t.status === "failed").length;
-  const successRate   = filtered.length > 0
-    ? Math.round((filtered.filter(t => t.status === "completed").length / filtered.length) * 100)
-    : 100;
+  // ── Top agents by volume ─────────────────────────────────────────────────
+  const topAgents = useMemo(() => {
+    const map: Record<string, { name: string; vol: number; count: number; id: string }> = {};
+    completedTx.forEach(t => {
+      if (!map[t.agentId]) map[t.agentId] = { id: t.agentId, name: t.agentName, vol: 0, count: 0 };
+      map[t.agentId].vol   += t.amount;
+      map[t.agentId].count += 1;
+    });
+    return Object.values(map).sort((a, b) => b.vol - a.vol).slice(0, 10);
+  }, [completedTx]);
 
-  // ── Daily chart data (last 7 days) ──────────────────────────────────────
-  const chartData = Array.from({ length: 7 }, (_, i) => {
-    const d    = new Date();
-    d.setDate(d.getDate() - (6 - i));
-    const dateStr = d.toISOString().slice(0, 10);
-    const label   = d.toLocaleDateString("en-US", { weekday: "short" });
-    return {
-      label,
-      cashIn:  txns.filter(t => t.type === "cash-in"  && t.createdAt?.startsWith(dateStr) && t.status === "completed").reduce((s, t) => s + t.amount, 0),
-      cashOut: txns.filter(t => t.type === "cash-out" && t.createdAt?.startsWith(dateStr) && t.status === "completed").reduce((s, t) => s + t.amount, 0),
-    };
-  });
+  const maxVol = Math.max(...topAgents.map(a => a.vol), 1);
+
+  // ── Type breakdown ───────────────────────────────────────────────────────
+  const typeBreakdown = useMemo(() => {
+    const map: Record<string, number> = {};
+    completedTx.forEach(t => { map[t.type] = (map[t.type] ?? 0) + t.amount; });
+    return Object.entries(map).sort((a, b) => b[1] - a[1]);
+  }, [completedTx]);
+
+  // ── Float snapshot ───────────────────────────────────────────────────────
+  const totalFloat = scopedAgents.reduce((s, a) => s + a.floatBalance, 0);
+  const lowFloat   = scopedAgents.filter(a => a.floatBalance < 20000);
+  const activeCount= scopedAgents.filter(a => a.status === "active").length;
+
+  // ── Territory breakdown (for wide roles) ────────────────────────────────
+  const isWide = role === "finance" || role === "super_admin" || role === "agent_network_manager";
+  const terBreakdown = isWide ? state.territories.map(ter => {
+    const agents = state.agents.filter(a => a.territoryId === ter.id);
+    const terTx  = completedTx.filter(t => t.territoryId === ter.id);
+    return { name: ter.name, agentCount: agents.length, vol: terTx.reduce((s, t) => s + t.amount, 0), txCount: terTx.length };
+  }) : [];
+
+  // ── Export PDF ───────────────────────────────────────────────────────────
+  const exportPDF = () => {
+    const doc = new jsPDF();
+    const pw  = doc.internal.pageSize.getWidth();
+    const now = new Date().toLocaleString();
+    const periodLabel = period === "today" ? "Today" : period === "week" ? "This Week" : "This Month";
+
+    doc.setFillColor(99, 102, 241);
+    doc.rect(0, 0, pw, 38, "F");
+    doc.setTextColor(255, 255, 255);
+    doc.setFontSize(15); doc.setFont("helvetica", "bold");
+    doc.text("MoolaCore — Network Report", 14, 14);
+    doc.setFontSize(9); doc.setFont("helvetica", "normal");
+    doc.text(`Period: ${periodLabel}  |  Role: ${role.replace(/_/g, " ")}  |  By: ${user?.name ?? "—"}`, 14, 24);
+    doc.text(`Generated: ${now}`, 14, 32);
+
+    doc.setTextColor(30, 30, 30);
+    let y = 50;
+
+    // Summary box
+    doc.setFillColor(248, 250, 252);
+    doc.rect(14, y - 4, pw - 28, 36, "F");
+    doc.setFontSize(9);
+    doc.setFont("helvetica", "bold"); doc.text("Summary", 18, y + 2);
+    doc.setFont("helvetica", "normal");
+    doc.text(`Total Volume (Completed): ${fmtRWF(totalVol)}`, 18, y + 10);
+    doc.text(`Transactions: ${scopedTx.length}  |  Completed: ${completedTx.length}  |  Failed: ${failedTx.length}  |  Pending: ${pendingTx.length}`, 18, y + 18);
+    doc.text(`Success Rate: ${successPct}%  |  Network Float: ${fmtRWF(totalFloat)}  |  Active Agents: ${activeCount}`, 18, y + 26);
+    y += 44;
+
+    // Top agents
+    doc.setFontSize(11); doc.setFont("helvetica", "bold"); doc.text("Top Agents by Volume", 14, y); y += 8;
+    doc.setFontSize(8); doc.setFont("helvetica", "normal");
+    topAgents.forEach((a, i) => {
+      doc.text(`${i + 1}. ${a.name} (${a.id})  —  ${fmtRWF(a.vol)}  (${a.count} txns)`, 14, y);
+      y += 6;
+      if (y > 272) { doc.addPage(); y = 20; }
+    });
+    y += 4;
+
+    // Type breakdown
+    doc.setFontSize(11); doc.setFont("helvetica", "bold"); doc.text("Volume by Type", 14, y); y += 8;
+    doc.setFontSize(8); doc.setFont("helvetica", "normal");
+    typeBreakdown.forEach(([type, amt]) => {
+      doc.text(`${TX_TYPE_LABEL[type] ?? type}: ${fmtRWF(amt)}`, 14, y);
+      y += 6;
+    });
+
+    doc.save(`report-${period}-${new Date().toISOString().split("T")[0]}.pdf`);
+  };
+
+  // ── Export Excel ─────────────────────────────────────────────────────────
+  const exportExcel = () => {
+    const wb = XLSX.utils.book_new();
+
+    const summaryRows = [
+      { "Metric": "Period",            "Value": period },
+      { "Metric": "Total Transactions","Value": scopedTx.length },
+      { "Metric": "Completed",         "Value": completedTx.length },
+      { "Metric": "Failed",            "Value": failedTx.length },
+      { "Metric": "Pending",           "Value": pendingTx.length },
+      { "Metric": "Total Volume",      "Value": totalVol },
+      { "Metric": "Success Rate",      "Value": `${successPct}%` },
+      { "Metric": "Network Float",     "Value": totalFloat },
+      { "Metric": "Active Agents",     "Value": activeCount },
+    ];
+
+    const txRows = scopedTx.map((t, i) => ({
+      "#":            i + 1,
+      "Reference":    t.id,
+      "Agent":        t.agentName,
+      "Type":         TX_TYPE_LABEL[t.type] ?? t.type,
+      "Amount (RWF)": t.amount,
+      "Status":       t.status,
+      "Territory":    state.territories.find(ter => ter.id === t.territoryId)?.name ?? "",
+      "Sector":       state.sectors.find(s => s.id === t.sectorId)?.name ?? "",
+      "Date":         new Date(t.date).toLocaleString(),
+    }));
+
+    const agentRows = scopedAgents.map((a, i) => ({
+      "#":              i + 1,
+      "Agent ID":       a.id,
+      "Name":           a.name,
+      "Phone":          a.phone,
+      "Sector":         state.sectors.find(s => s.id === a.sectorId)?.name ?? "",
+      "Territory":      state.territories.find(t => t.id === a.territoryId)?.name ?? "",
+      "Status":         a.status,
+      "Float (RWF)":    a.floatBalance,
+      "Total Vol (RWF)":a.totalVolume,
+      "Tx Count":       a.txCount,
+    }));
+
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(summaryRows), "Summary");
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(txRows),      "Transactions");
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(agentRows),   "Agents");
+    XLSX.writeFile(wb, `report-${period}-${new Date().toISOString().split("T")[0]}.xlsx`);
+  };
 
   return (
     <Fragment>
-      <Pageheader currentpage="Reports" activepage="Agent Network" mainpage="Reports" />
+      <Pageheader currentpage="Reports" activepage="Network" mainpage="Reports" />
 
-      <div className="p-4 md:p-6 space-y-6">
+      <div className="space-y-5">
 
-        {/* ── Period selector ── */}
-        <div className="flex items-center justify-between">
-          <h2 className="text-base font-semibold text-gray-800 dark:text-white">
-            {user?.role === "admin" ? "System Reports" : "Performance Summary"}
-          </h2>
-          <div className="flex gap-1 bg-gray-100 dark:bg-zinc-800 rounded-xl p-1">
-            {(["today","week","month"] as const).map(p => (
-              <button
-                key={p}
-                onClick={() => setPeriod(p)}
-                className={`px-3 py-1.5 rounded-lg text-sm font-medium capitalize transition ${
-                  period === p ? "bg-white dark:bg-zinc-700 text-blue-600 shadow-sm" : "text-gray-500 dark:text-zinc-400 hover:text-gray-700"
-                }`}
-              >
-                {p === "today" ? "Today" : p === "week" ? "7 Days" : "30 Days"}
+        {/* Period Selector + Export */}
+        <div className="bg-white dark:bg-bodybg2 rounded-xl border border-gray-100 dark:border-defaultborder/10 p-4 shadow-sm flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-2">
+            <span className="text-sm font-semibold text-gray-600 dark:text-white/70">Period:</span>
+            {(["today", "week", "month"] as Period[]).map(p => (
+              <button key={p} onClick={() => setPeriod(p)}
+                className={`px-4 py-1.5 rounded-lg text-sm font-semibold capitalize transition ${period === p ? "bg-indigo-600 text-white" : "bg-gray-100 text-gray-600 dark:bg-bodybg dark:text-white/60 hover:bg-gray-200"}`}>
+                {p === "today" ? "Today" : p === "week" ? "This Week" : "This Month"}
               </button>
             ))}
           </div>
+          <div className="flex gap-2">
+            <button onClick={exportPDF}
+              className="px-3 py-1.5 bg-indigo-600 text-white rounded-lg text-sm font-semibold hover:bg-indigo-700 flex items-center gap-1.5 transition">
+              <i className="bx bx-file-pdf text-base"></i>PDF
+            </button>
+            <button onClick={exportExcel}
+              className="px-3 py-1.5 bg-green-600 text-white rounded-lg text-sm font-semibold hover:bg-green-700 flex items-center gap-1.5 transition">
+              <i className="bx bx-spreadsheet text-base"></i>Excel
+            </button>
+          </div>
         </div>
 
-        {loading ? (
-          <div className="flex justify-center py-20">
-            <div className="w-8 h-8 border-4 border-blue-600 border-t-transparent rounded-full animate-spin"></div>
-          </div>
-        ) : (
-          <>
-            {/* ── KPIs ── */}
-            <div className="grid grid-cols-2 md:grid-cols-5 gap-4">
-              {[
-                { label:"Float Balance",   value: fmtRWF(balance),     icon:"bx bx-wallet-alt",        bg:"bg-blue-50 dark:bg-blue-500/10",    ic:"text-blue-600" },
-                { label:"Total Cash In",   value: fmtRWF(totalCashIn), icon:"bx bx-log-in-circle",     bg:"bg-green-50 dark:bg-green-500/10",  ic:"text-green-600" },
-                { label:"Total Cash Out",  value: fmtRWF(totalCashOut),icon:"bx bx-log-out-circle",    bg:"bg-red-50 dark:bg-red-500/10",      ic:"text-red-600" },
-                { label:"Float Distributed",value: fmtRWF(totalDist), icon:"bx bx-transfer",           bg:"bg-purple-50 dark:bg-purple-500/10",ic:"text-purple-600" },
-                { label:"Success Rate",    value: `${successRate}%`,   icon:"bx bx-check-shield",      bg:"bg-emerald-50 dark:bg-emerald-500/10",ic:"text-emerald-600" },
-              ].map(k => (
-                <div key={k.label} className={`${k.bg} rounded-2xl p-4`}>
-                  <div className={`w-9 h-9 rounded-xl bg-white/70 dark:bg-white/10 flex items-center justify-center mb-2 ${k.ic}`}>
-                    <i className={`${k.icon} text-lg`}></i>
+        {/* KPI Cards */}
+        <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+          {[
+            { label: "Total Volume",    value: `RWF ${fmtK(totalVol)}`,       icon: "bx bx-bar-chart-alt-2", bg: "bg-indigo-50 dark:bg-indigo-500/10",  color: "text-indigo-700" },
+            { label: "Transactions",    value: String(scopedTx.length),        icon: "bx bx-receipt",         bg: "bg-blue-50 dark:bg-blue-500/10",     color: "text-blue-700"   },
+            { label: "Success Rate",    value: `${successPct}%`,               icon: "bx bx-check-shield",    bg: "bg-green-50 dark:bg-green-500/10",   color: "text-green-700"  },
+            { label: "Failed",          value: String(failedTx.length),        icon: "bx bx-x-circle",        bg: "bg-red-50 dark:bg-red-500/10",       color: "text-red-700"    },
+          ].map(k => (
+            <div key={k.label} className={`${k.bg} rounded-xl p-4 flex items-center gap-3`}>
+              <div className="w-10 h-10 rounded-xl bg-white/60 dark:bg-white/10 flex items-center justify-center flex-shrink-0">
+                <i className={`${k.icon} text-xl ${k.color}`}></i>
+              </div>
+              <div>
+                <p className={`text-lg font-bold leading-tight ${k.color}`}>{k.value}</p>
+                <p className="text-xs text-gray-500 dark:text-white/50">{k.label}</p>
+              </div>
+            </div>
+          ))}
+        </div>
+
+        <div className="grid lg:grid-cols-2 gap-5">
+
+          {/* Top Agents */}
+          <div className="bg-white dark:bg-bodybg2 rounded-xl border border-gray-100 dark:border-defaultborder/10 p-5 shadow-sm">
+            <h3 className="font-semibold text-gray-800 dark:text-white mb-1">Top Agents by Volume</h3>
+            <p className="text-xs text-gray-400 mb-4">{period === "today" ? "Today" : period === "week" ? "This Week" : "This Month"} · completed transactions</p>
+            {topAgents.length === 0 ? (
+              <p className="text-sm text-gray-400 py-4 text-center">No transactions in this period.</p>
+            ) : (
+              <div className="space-y-3">
+                {topAgents.map((a, i) => (
+                  <div key={a.id}>
+                    <div className="flex items-center justify-between mb-1">
+                      <div className="flex items-center gap-2">
+                        <span className={`text-xs font-bold w-5 text-center ${i === 0 ? "text-yellow-500" : i === 1 ? "text-gray-400" : i === 2 ? "text-amber-600" : "text-gray-400"}`}>
+                          {i + 1}
+                        </span>
+                        <span className="text-sm font-medium text-gray-800 dark:text-white">{a.name}</span>
+                        <span className="text-xs text-gray-400">{a.id}</span>
+                      </div>
+                      <div className="text-right">
+                        <p className="text-sm font-bold text-gray-900 dark:text-white">{fmtRWF(a.vol)}</p>
+                        <p className="text-xs text-gray-400">{a.count} txns</p>
+                      </div>
+                    </div>
+                    <div className="h-1.5 bg-gray-100 dark:bg-bodybg rounded-full">
+                      <div className="h-1.5 bg-indigo-500 rounded-full transition-all"
+                        style={{ width: `${Math.round((a.vol / maxVol) * 100)}%` }}></div>
+                    </div>
                   </div>
-                  <p className="text-lg font-bold text-gray-900 dark:text-white leading-tight">{k.value}</p>
-                  <p className="text-xs text-gray-500 dark:text-white/50 mt-0.5">{k.label}</p>
+                ))}
+              </div>
+            )}
+          </div>
+
+          {/* Type Breakdown */}
+          <div className="bg-white dark:bg-bodybg2 rounded-xl border border-gray-100 dark:border-defaultborder/10 p-5 shadow-sm">
+            <h3 className="font-semibold text-gray-800 dark:text-white mb-1">Volume by Transaction Type</h3>
+            <p className="text-xs text-gray-400 mb-4">Completed only · {period === "today" ? "Today" : period === "week" ? "This Week" : "This Month"}</p>
+            {typeBreakdown.length === 0 ? (
+              <p className="text-sm text-gray-400 py-4 text-center">No data in this period.</p>
+            ) : (
+              <div className="space-y-3">
+                {typeBreakdown.map(([type, amt]) => {
+                  const pct = Math.round((amt / totalVol) * 100) || 0;
+                  return (
+                    <div key={type}>
+                      <div className="flex items-center justify-between mb-1">
+                        <span className={`px-2 py-0.5 rounded-full text-xs font-semibold ${TX_TYPE_COLOR[type] ?? "bg-gray-100 text-gray-600"}`}>
+                          {TX_TYPE_LABEL[type] ?? type}
+                        </span>
+                        <div className="text-right">
+                          <span className="text-sm font-bold text-gray-900 dark:text-white">{fmtRWF(amt)}</span>
+                          <span className="text-xs text-gray-400 ml-2">{pct}%</span>
+                        </div>
+                      </div>
+                      <div className="h-1.5 bg-gray-100 dark:bg-bodybg rounded-full">
+                        <div className="h-1.5 bg-indigo-400 rounded-full transition-all" style={{ width: `${pct}%` }}></div>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+
+        </div>
+
+        {/* Territory breakdown — wide roles only */}
+        {isWide && terBreakdown.length > 0 && (
+          <div className="bg-white dark:bg-bodybg2 rounded-xl border border-gray-100 dark:border-defaultborder/10 p-5 shadow-sm">
+            <h3 className="font-semibold text-gray-800 dark:text-white mb-4">Territory Performance</h3>
+            <div className="grid md:grid-cols-3 gap-4">
+              {terBreakdown.map(ter => (
+                <div key={ter.name} className="bg-gray-50 dark:bg-bodybg rounded-xl p-4">
+                  <p className="font-semibold text-gray-800 dark:text-white text-sm">{ter.name}</p>
+                  <p className="text-xl font-bold text-indigo-600 mt-1">{fmtRWF(ter.vol)}</p>
+                  <div className="grid grid-cols-2 gap-2 mt-3">
+                    <div className="bg-white dark:bg-bodybg2 rounded-lg p-2 text-center">
+                      <p className="text-xs text-gray-400">Agents</p>
+                      <p className="font-bold text-gray-800 dark:text-white">{ter.agentCount}</p>
+                    </div>
+                    <div className="bg-white dark:bg-bodybg2 rounded-lg p-2 text-center">
+                      <p className="text-xs text-gray-400">Transactions</p>
+                      <p className="font-bold text-gray-800 dark:text-white">{ter.txCount}</p>
+                    </div>
+                  </div>
                 </div>
               ))}
             </div>
-
-            {/* ── Failed alert ── */}
-            {failCount > 0 && (
-              <div className="flex items-center gap-3 bg-red-50 dark:bg-red-500/10 border border-red-200 dark:border-red-500/30 rounded-xl px-4 py-3">
-                <i className="bx bx-error-circle text-red-500 text-xl flex-shrink-0"></i>
-                <p className="text-sm text-red-700 dark:text-red-400">
-                  <span className="font-semibold">{failCount} failed transaction{failCount > 1 ? "s" : ""}</span> in this period. Check the table below.
-                </p>
-              </div>
-            )}
-
-            {/* ── Chart + table ── */}
-            <div className="grid md:grid-cols-2 gap-6">
-
-              {/* Volume chart */}
-              <div className="bg-white dark:bg-zinc-900 rounded-2xl shadow-sm border border-gray-100 dark:border-zinc-700 p-5">
-                <div className="flex items-center justify-between mb-4">
-                  <h3 className="text-sm font-semibold text-gray-800 dark:text-white">Daily Volume (7 days)</h3>
-                  <div className="flex items-center gap-3 text-xs text-gray-500 dark:text-zinc-400">
-                    <span className="flex items-center gap-1"><span className="w-2.5 h-2.5 rounded-sm bg-green-400 inline-block"></span>Cash In</span>
-                    <span className="flex items-center gap-1"><span className="w-2.5 h-2.5 rounded-sm bg-red-400 inline-block"></span>Cash Out</span>
-                  </div>
-                </div>
-                <BarChart data={chartData} />
-              </div>
-
-              {/* Breakdown */}
-              <div className="bg-white dark:bg-zinc-900 rounded-2xl shadow-sm border border-gray-100 dark:border-zinc-700 p-5">
-                <h3 className="text-sm font-semibold text-gray-800 dark:text-white mb-4">Type Breakdown</h3>
-                <div className="space-y-3">
-                  {[
-                    { label:"Cash In",        count: filtered.filter(t => t.type === "cash-in").length,       amount: totalCashIn,  color: "bg-green-500" },
-                    { label:"Cash Out",       count: filtered.filter(t => t.type === "cash-out").length,      amount: totalCashOut, color: "bg-red-500" },
-                    { label:"Distribution",   count: filtered.filter(t => t.type === "distribution").length,  amount: totalDist,    color: "bg-blue-500" },
-                  ].map(row => {
-                    const pct = filtered.length > 0 ? Math.round((row.count / filtered.length) * 100) : 0;
-                    return (
-                      <div key={row.label}>
-                        <div className="flex justify-between text-xs mb-1">
-                          <span className="text-gray-600 dark:text-zinc-400">{row.label} ({row.count})</span>
-                          <span className="font-medium text-gray-800 dark:text-white">{fmtRWF(row.amount)}</span>
-                        </div>
-                        <div className="h-1.5 bg-gray-100 dark:bg-zinc-700 rounded-full overflow-hidden">
-                          <div className={`h-full ${row.color} rounded-full transition-all`} style={{ width: `${pct}%` }} />
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
-            </div>
-
-            {/* ── Transaction log ── */}
-            <div className="bg-white dark:bg-zinc-900 rounded-2xl shadow-sm border border-gray-100 dark:border-zinc-700 overflow-hidden">
-              <div className="px-5 py-4 border-b border-gray-100 dark:border-zinc-700 flex items-center justify-between">
-                <h3 className="text-sm font-semibold text-gray-800 dark:text-white">Transaction Log</h3>
-                <span className="text-xs text-gray-400">{filtered.length} records</span>
-              </div>
-              <div className="overflow-x-auto">
-                <table className="w-full text-sm">
-                  <thead>
-                    <tr className="bg-gray-50 dark:bg-zinc-800 border-b border-gray-100 dark:border-zinc-700">
-                      <th className={TABLE_NO_HEADER_CLASS}>No.</th>
-                      {["Ref","Type","Amount","Counterparty","Date","Status"].map(h => (
-                        <th key={h} className="px-4 py-3 text-left text-xs font-semibold text-gray-500 dark:text-zinc-400 uppercase tracking-wide whitespace-nowrap">{h}</th>
-                      ))}
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-gray-50 dark:divide-zinc-800">
-                    {filtered.slice(0, 50).map((t, index) => (
-                      <tr key={t.id} className="hover:bg-gray-50 dark:hover:bg-zinc-800/50 transition">
-                        <td className={TABLE_NO_CELL_CLASS}>{getRowNumber(index, 1, Math.min(filtered.length, 50) || 1)}</td>
-                        <td className="px-4 py-3 font-mono text-xs text-gray-500 dark:text-zinc-400 whitespace-nowrap">{t.id}</td>
-                        <td className="px-4 py-3">
-                          <span className={`text-xs font-medium px-2 py-0.5 rounded-full ${TYPE_BADGE[t.type] ?? "bg-gray-100 text-gray-600"}`}>
-                            {t.type.replace("-", " ")}
-                          </span>
-                        </td>
-                        <td className="px-4 py-3 font-medium text-gray-900 dark:text-white whitespace-nowrap">{fmtRWF(t.amount)}</td>
-                        <td className="px-4 py-3 text-gray-600 dark:text-zinc-300 whitespace-nowrap">{t.customerPhone}</td>
-                        <td className="px-4 py-3 text-gray-500 dark:text-zinc-400 text-xs whitespace-nowrap">
-                          {t.createdAt ? new Date(t.createdAt).toLocaleString() : "—"}
-                        </td>
-                        <td className="px-4 py-3">
-                          <span className={`text-xs font-medium px-2 py-0.5 rounded-full ${STATUS_BADGE[t.status] ?? ""}`}>{t.status}</span>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-          </>
+          </div>
         )}
+
+        {/* Float snapshot */}
+        <div className="bg-white dark:bg-bodybg2 rounded-xl border border-gray-100 dark:border-defaultborder/10 p-5 shadow-sm">
+          <div className="flex items-center justify-between mb-4">
+            <div>
+              <h3 className="font-semibold text-gray-800 dark:text-white">Float Snapshot</h3>
+              <p className="text-xs text-gray-400">{scopedAgents.length} agents · live balances</p>
+            </div>
+            <div className="flex gap-4">
+              <div className="text-right">
+                <p className="text-xs text-gray-400">Total Float</p>
+                <p className="font-bold text-gray-900 dark:text-white">{fmtRWF(totalFloat)}</p>
+              </div>
+              {lowFloat.length > 0 && (
+                <div className="text-right">
+                  <p className="text-xs text-red-400">Low Float</p>
+                  <p className="font-bold text-red-600">{lowFloat.length} agents</p>
+                </div>
+              )}
+            </div>
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead className="bg-gray-50 dark:bg-bodybg border-b border-gray-100 dark:border-defaultborder/10">
+                <tr>
+                  <th className={TABLE_NO_HEADER_CLASS}>#</th>
+                  <th className="px-4 py-2.5 text-left text-xs font-semibold text-gray-500 uppercase">Agent</th>
+                  <th className="px-4 py-2.5 text-left text-xs font-semibold text-gray-500 uppercase">Sector</th>
+                  {isWide && <th className="px-4 py-2.5 text-left text-xs font-semibold text-gray-500 uppercase">Territory</th>}
+                  <th className="px-4 py-2.5 text-right text-xs font-semibold text-gray-500 uppercase">Float Balance</th>
+                  <th className="px-4 py-2.5 text-left text-xs font-semibold text-gray-500 uppercase">Status</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-gray-50 dark:divide-defaultborder/5">
+                {[...scopedAgents].sort((a, b) => b.floatBalance - a.floatBalance).slice(0, 15).map((a, i) => {
+                  const sec = state.sectors.find(s => s.id === a.sectorId);
+                  const ter = state.territories.find(t => t.id === a.territoryId);
+                  const isLow = a.floatBalance < 20000;
+                  return (
+                    <tr key={a.id} className="hover:bg-gray-50 dark:hover:bg-bodybg">
+                      <td className={TABLE_NO_CELL_CLASS}>{getRowNumber(i)}</td>
+                      <td className="px-4 py-2.5 font-medium text-gray-800 dark:text-white">{a.name}</td>
+                      <td className="px-4 py-2.5 text-xs text-gray-500">{sec?.name ?? a.sectorId}</td>
+                      {isWide && <td className="px-4 py-2.5 text-xs text-gray-500">{ter?.name ?? a.territoryId}</td>}
+                      <td className="px-4 py-2.5 text-right font-semibold">
+                        <span className={isLow ? "text-red-600" : "text-gray-900 dark:text-white"}>{fmtRWF(a.floatBalance)}</span>
+                        {isLow && <span className="ml-2 px-1.5 py-0.5 text-xs bg-red-50 text-red-600 rounded-full">LOW</span>}
+                      </td>
+                      <td className="px-4 py-2.5">
+                        <span className={`px-2 py-0.5 rounded-full text-xs font-semibold ${a.status === "active" ? "bg-green-100 text-green-700" : a.status === "inactive" ? "bg-yellow-100 text-yellow-700" : "bg-red-100 text-red-700"}`}>
+                          {a.status}
+                        </span>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </div>
+
       </div>
     </Fragment>
   );

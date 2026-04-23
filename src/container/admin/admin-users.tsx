@@ -9,25 +9,73 @@ const STATUS_BADGE: Record<string, string> = {
   suspended: "bg-red-100 text-red-700 dark:bg-red-500/20 dark:text-red-400",
 };
 
+const ROLE_LABEL: Record<string, string> = {
+  super_admin:           "Super Admin",
+  agent_network_manager: "Network Manager",
+  finance:               "Finance",
+  territory_coordinator: "Territory Coordinator",
+  sector_champion:       "Sector Champion",
+  agent:                 "Agent",
+};
+
+const ROLE_BADGE: Record<string, string> = {
+  super_admin:           "bg-purple-100 text-purple-700",
+  agent_network_manager: "bg-indigo-100 text-indigo-700",
+  finance:               "bg-teal-100 text-teal-700",
+  territory_coordinator: "bg-blue-100 text-blue-700",
+  sector_champion:       "bg-orange-100 text-orange-700",
+  agent:                 "bg-gray-100 text-gray-700",
+};
+
+interface SystemUser {
+  id: string; name: string; username: string;
+  role: string; territoryId?: string; sectorId?: string; agentId?: string;
+}
+
+const loadSystemUsers = (): SystemUser[] => {
+  try {
+    const raw = localStorage.getItem("ddin_users");
+    if (!raw) return [];
+    return (JSON.parse(raw) as any[]).map(u => ({
+      id: u.id, name: u.name, username: u.username,
+      role: u.role, territoryId: u.territoryId,
+      sectorId: u.sectorId, agentId: u.agentId,
+    }));
+  } catch { return []; }
+};
+
 const AdminUsers: FC = () => {
   const { state, updateAgentStatus } = useDemoStore();
   const { agents, sectors, territories } = state;
 
-  const [search,     setSearch]     = useState("");
-  const [statusFlt,  setStatusFlt]  = useState("all");
+  const [activeTab,    setActiveTab]    = useState<"agents"|"system">("agents");
+  const [search,       setSearch]       = useState("");
+  const [statusFlt,    setStatusFlt]    = useState("all");
   const [territoryFlt, setTerritoryFlt] = useState("all");
-  const [confirmId,  setConfirmId]  = useState<string|null>(null);
-  const [confirmAction, setConfirmAction] = useState<"suspended"|"active"|null>(null);
+  const [sectorFlt,    setSectorFlt]    = useState("all");
+  const [roleFlt,      setRoleFlt]      = useState("all");
+  const [confirmId,    setConfirmId]    = useState<string|null>(null);
+  const [confirmAction,setConfirmAction]= useState<"suspended"|"active"|null>(null);
+
+  const systemUsers = useMemo(() => loadSystemUsers(), []);
+  const filteredSystem = useMemo(() =>
+    systemUsers.filter(u =>
+      (roleFlt === "all" || u.role === roleFlt) &&
+      (!search || u.name.toLowerCase().includes(search.toLowerCase()) ||
+       u.username.toLowerCase().includes(search.toLowerCase()))
+    )
+  , [systemUsers, roleFlt, search]);
 
   const visible = useMemo(() =>
     agents.filter(a =>
-      (statusFlt === "all" || a.status === statusFlt) &&
+      (statusFlt    === "all" || a.status      === statusFlt) &&
       (territoryFlt === "all" || a.territoryId === territoryFlt) &&
+      (sectorFlt    === "all" || a.sectorId    === sectorFlt) &&
       (!search || a.name.toLowerCase().includes(search.toLowerCase()) ||
        a.id.toLowerCase().includes(search.toLowerCase()) ||
        a.phone.includes(search))
     )
-  , [agents, search, statusFlt, territoryFlt]);
+  , [agents, search, statusFlt, territoryFlt, sectorFlt]);
 
   const active    = agents.filter(a=>a.status==="active").length;
   const suspended = agents.filter(a=>a.status==="suspended").length;
@@ -119,30 +167,58 @@ const AdminUsers: FC = () => {
           </div>
         </div>
 
-        {/* Filters */}
-        <div className="flex flex-col sm:flex-row gap-3">
-          <div className="relative flex-1">
-            <i className="bx bx-search absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 text-lg"></i>
-            <input
-              className="w-full pl-9 pr-4 py-2 rounded-xl border border-gray-200 dark:border-defaultborder/10 bg-white dark:bg-bodybg2 text-sm text-gray-800 dark:text-white focus:ring-2 focus:ring-indigo-500/30 outline-none"
-              placeholder="Search by name, ID or phone…"
-              value={search}
-              onChange={e=>setSearch(e.target.value)}
-            />
-          </div>
-          <select value={territoryFlt} onChange={e=>setTerritoryFlt(e.target.value)} className="px-3 py-2 rounded-xl border border-gray-200 dark:border-defaultborder/10 bg-white dark:bg-bodybg2 text-sm text-gray-700 dark:text-white focus:ring-2 focus:ring-indigo-500/30 outline-none">
-            <option value="all">All territories</option>
-            {territories.map(t=><option key={t.id} value={t.id}>{t.name}</option>)}
-          </select>
-          <select value={statusFlt} onChange={e=>setStatusFlt(e.target.value)} className="px-3 py-2 rounded-xl border border-gray-200 dark:border-defaultborder/10 bg-white dark:bg-bodybg2 text-sm text-gray-700 dark:text-white focus:ring-2 focus:ring-indigo-500/30 outline-none">
-            <option value="all">All statuses</option>
-            <option value="active">Active</option>
-            <option value="inactive">Inactive</option>
-            <option value="suspended">Suspended</option>
-          </select>
+        {/* Tab Switcher */}
+        <div className="flex gap-1 bg-gray-100 dark:bg-bodybg rounded-xl p-1 w-fit">
+          {([
+            { key: "agents", label: `Agents (${agents.length})`, icon: "bx bx-group" },
+            { key: "system", label: `System Users (${systemUsers.length})`, icon: "bx bx-user-circle" },
+          ] as const).map(tab => (
+            <button key={tab.key} onClick={() => { setActiveTab(tab.key); setSearch(""); setRoleFlt("all"); }}
+              className={`flex items-center gap-1.5 px-4 py-2 rounded-lg text-sm font-semibold transition ${activeTab === tab.key ? "bg-white dark:bg-bodybg2 text-gray-900 dark:text-white shadow-sm" : "text-gray-500 dark:text-white/50 hover:text-gray-700"}`}>
+              <i className={tab.icon}></i>{tab.label}
+            </button>
+          ))}
         </div>
 
-        {/* Table */}
+        {/* Filters */}
+        {activeTab === "agents" ? (
+          <div className="flex flex-wrap gap-3">
+            <div className="relative flex-1 min-w-[160px]">
+              <i className="bx bx-search absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 text-lg"></i>
+              <input className="w-full pl-9 pr-4 py-2 rounded-xl border border-gray-200 dark:border-defaultborder/10 bg-white dark:bg-bodybg2 text-sm text-gray-800 dark:text-white focus:ring-2 focus:ring-indigo-500/30 outline-none"
+                placeholder="Search by name, ID or phone…" value={search} onChange={e=>setSearch(e.target.value)} />
+            </div>
+            <select value={territoryFlt} onChange={e=>setTerritoryFlt(e.target.value)} className="px-3 py-2 rounded-xl border border-gray-200 dark:border-defaultborder/10 bg-white dark:bg-bodybg2 text-sm text-gray-700 dark:text-white focus:ring-2 focus:ring-indigo-500/30 outline-none">
+              <option value="all">All territories</option>
+              {territories.map(t=><option key={t.id} value={t.id}>{t.name}</option>)}
+            </select>
+            <select value={sectorFlt} onChange={e=>setSectorFlt(e.target.value)} className="px-3 py-2 rounded-xl border border-gray-200 dark:border-defaultborder/10 bg-white dark:bg-bodybg2 text-sm text-gray-700 dark:text-white focus:ring-2 focus:ring-indigo-500/30 outline-none">
+              <option value="all">All sectors</option>
+              {sectors.filter(s => territoryFlt === "all" || s.territoryId === territoryFlt).map(s=><option key={s.id} value={s.id}>{s.name}</option>)}
+            </select>
+            <select value={statusFlt} onChange={e=>setStatusFlt(e.target.value)} className="px-3 py-2 rounded-xl border border-gray-200 dark:border-defaultborder/10 bg-white dark:bg-bodybg2 text-sm text-gray-700 dark:text-white focus:ring-2 focus:ring-indigo-500/30 outline-none">
+              <option value="all">All statuses</option>
+              <option value="active">Active</option>
+              <option value="inactive">Inactive</option>
+              <option value="suspended">Suspended</option>
+            </select>
+          </div>
+        ) : (
+          <div className="flex flex-wrap gap-3">
+            <div className="relative flex-1 min-w-[160px]">
+              <i className="bx bx-search absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 text-lg"></i>
+              <input className="w-full pl-9 pr-4 py-2 rounded-xl border border-gray-200 dark:border-defaultborder/10 bg-white dark:bg-bodybg2 text-sm text-gray-800 dark:text-white focus:ring-2 focus:ring-indigo-500/30 outline-none"
+                placeholder="Search by name or username…" value={search} onChange={e=>setSearch(e.target.value)} />
+            </div>
+            <select value={roleFlt} onChange={e=>setRoleFlt(e.target.value)} className="px-3 py-2 rounded-xl border border-gray-200 dark:border-defaultborder/10 bg-white dark:bg-bodybg2 text-sm text-gray-700 dark:text-white focus:ring-2 focus:ring-indigo-500/30 outline-none">
+              <option value="all">All Roles</option>
+              {Object.entries(ROLE_LABEL).map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+            </select>
+          </div>
+        )}
+
+        {/* AGENTS TABLE */}
+        {activeTab === "agents" && (
         <div className="bg-white dark:bg-bodybg2 rounded-2xl shadow-sm border border-gray-100 dark:border-defaultborder/10 overflow-hidden">
           <div className="px-5 py-3 border-b border-gray-100 dark:border-defaultborder/10 flex items-center justify-between">
             <p className="text-sm font-semibold text-gray-800 dark:text-white">Agents <span className="text-gray-400 font-normal">({visible.length})</span></p>
@@ -204,6 +280,57 @@ const AdminUsers: FC = () => {
             </table>
           </div>
         </div>
+        )}
+
+        {/* SYSTEM USERS TABLE */}
+        {activeTab === "system" && (
+          <div className="bg-white dark:bg-bodybg2 rounded-2xl shadow-sm border border-gray-100 dark:border-defaultborder/10 overflow-hidden">
+            <div className="px-5 py-3 border-b border-gray-100 dark:border-defaultborder/10">
+              <p className="text-sm font-semibold text-gray-800 dark:text-white">System Users <span className="text-gray-400 font-normal">({filteredSystem.length})</span></p>
+              <p className="text-xs text-gray-400 mt-0.5">Staff accounts with platform access — managed via system configuration</p>
+            </div>
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm">
+                <thead className="bg-gray-50 dark:bg-bodybg border-b border-gray-100 dark:border-defaultborder/10">
+                  <tr>
+                    <th className={TABLE_NO_HEADER_CLASS}>No.</th>
+                    {["Name","Username","Role","Scope","Status"].map(h=>(
+                      <th key={h} className="px-4 py-3 text-left text-xs font-semibold text-gray-500 dark:text-white/50 uppercase tracking-wide whitespace-nowrap">{h}</th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-gray-50 dark:divide-defaultborder/5">
+                  {filteredSystem.length === 0 ? (
+                    <tr><td colSpan={6} className="py-12 text-center text-gray-400 text-sm">No system users found</td></tr>
+                  ) : filteredSystem.map((u, i) => {
+                    const ter = u.territoryId ? territories.find(t=>t.id===u.territoryId) : null;
+                    const sec = u.sectorId    ? sectors.find(s=>s.id===u.sectorId)         : null;
+                    const scope = ter?.name ?? sec?.name ?? (u.agentId ? `Agent ${u.agentId}` : "System-wide");
+                    return (
+                      <tr key={u.id} className="hover:bg-gray-50 dark:hover:bg-bodybg transition">
+                        <td className={TABLE_NO_CELL_CLASS}>{getRowNumber(i)}</td>
+                        <td className="px-4 py-3">
+                          <p className="font-medium text-gray-900 dark:text-white">{u.name}</p>
+                          <p className="text-xs text-gray-400 font-mono">{u.id}</p>
+                        </td>
+                        <td className="px-4 py-3 text-gray-600 dark:text-white/70 font-mono text-xs">{u.username}</td>
+                        <td className="px-4 py-3">
+                          <span className={`px-2 py-0.5 rounded-full text-xs font-semibold ${ROLE_BADGE[u.role] ?? "bg-gray-100 text-gray-600"}`}>
+                            {ROLE_LABEL[u.role] ?? u.role}
+                          </span>
+                        </td>
+                        <td className="px-4 py-3 text-xs text-gray-500">{scope}</td>
+                        <td className="px-4 py-3">
+                          <span className="px-2 py-0.5 rounded-full text-xs font-semibold bg-green-100 text-green-700">Active</span>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        )}
 
       </div>
     </Fragment>

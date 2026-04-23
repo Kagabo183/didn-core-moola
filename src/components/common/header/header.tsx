@@ -32,6 +32,15 @@ import { auth } from '../../../firebase/firebaseapi';
 
 interface HeaderProps { }
 
+const ROLE_LABEL: Record<string, string> = {
+  super_admin:            "Super Admin",
+  agent_network_manager:  "Network Management",
+  finance:                "Finance",
+  territory_coordinator:  "Territory Coordinator",
+  sector_champion:        "Sector Champion",
+  agent:                  "Agent",
+};
+
 const Header: FC<HeaderProps> = ({ local_varaiable, ThemeChanger }: any) => {
 
 
@@ -754,7 +763,7 @@ const Header: FC<HeaderProps> = ({ local_varaiable, ThemeChanger }: any) => {
                 >
                   <div className="md:block hidden text-right">
                     <p className="font-semibold text-sm text-gray-900 dark:text-white leading-tight">{name}</p>
-                    <span className="text-xs text-gray-500 dark:text-white/50 capitalize">{role}</span>
+                    <span className="text-xs text-gray-500 dark:text-white/50">{ROLE_LABEL[role] ?? role}</span>
                   </div>
                   <div className="relative">
                     <img className="w-10 h-10 rounded-full border-2 border-gray-200 dark:border-defaultborder/20" src={face9} alt="Profile" />
