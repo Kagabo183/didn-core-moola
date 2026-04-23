@@ -5,13 +5,13 @@ import react from '@vitejs/plugin-react'
 export default defineConfig({
   plugins: [react()],
   server: {
-    host: 'moolacore.ddin.rw',
-    port: 6006,
+    host: 'moolacore-test.ddin.rw',
+    port: 6007,
     strictPort: false,
   },
   preview: {
-    host: 'moolacore.ddin.rw',
-    port: 6006,
+    host: 'moolacore-test.ddin.rw',
+    port: 6007,
     strictPort: false,
   },
   css: {
