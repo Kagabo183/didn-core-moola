@@ -159,6 +159,15 @@ button:not(:disabled) {
   animation: fadeIn 0.3s ease-out;
 }
 
+/* Unified numbering column for all role tables */
+.table-no-col {
+  width: 52px;
+  min-width: 52px;
+  max-width: 52px;
+  text-align: center;
+  white-space: nowrap;
+}
+
 .animate-scale-in {
   animation: scaleIn 0.3s ease-out;
 }

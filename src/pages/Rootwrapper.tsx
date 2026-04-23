@@ -38,14 +38,15 @@ function RootWrapper({ children }:any) {
   const navigate = useNavigate();
   // Use the memoized selector
   const local_variable = useSelector(selectRelevantState);
-  useEffect(() => {
-    const token = localStorage.getItem('token');
-    if (!token) {
-      setTimeout(() => {
-        navigate('/firebase/login'); 
-      }, 0);
-    }
-  }, [navigate]);
+  // AUTH BYPASS: comment out token check to work without login
+  // useEffect(() => {
+  //   const token = localStorage.getItem('token');
+  //   if (!token) {
+  //     setTimeout(() => {
+  //       navigate('/firebase/login'); 
+  //     }, 0);
+  //   }
+  // }, [navigate]);
   
 
 

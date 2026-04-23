@@ -1,0 +1,1 @@
+const a=(t,e=1,o=10)=>(e-1)*o+t+1,s="table-no-col px-2 py-2 text-center text-xs font-semibold text-gray-500 uppercase whitespace-nowrap",x="table-no-col px-2 py-2 text-center text-xs font-semibold text-gray-700 dark:text-white/80 whitespace-nowrap";export{s as T,x as a,a as g};

@@ -1,9 +1,7 @@
 import React, { lazy } from 'react'
-const ServiceFeeManagement = lazy(()=> import('./pages/moola/service-management/service-fees.tsx'));
-const MomoCollectionsReportAnalytics = lazy(()=> import('./pages/moola/MomoCollectionsReportAnalytics.tsx'));
-const MomoCollectionsTransactions = lazy(()=> import('./pages/moola/MomoCollectionsTransactions.tsx'));
 import ReactDOM from 'react-dom/client'
 import { BrowserRouter, Route, Routes } from 'react-router-dom'
+import ProtectedRoute from './components/common/protected-route'
 const App = lazy(()=> import( './pages/App.tsx'))
 const Auth = lazy(()=> import( './firebase/auth.tsx'))
 const Login = lazy(()=> import( './firebase/login.tsx'))
@@ -184,15 +182,42 @@ const Leafletmaps = lazy(()=> import( './container/maps/leaflet-map/leaflet-map.
 const Googlemaps = lazy(()=> import( './container/maps/google-map/googlemaps.tsx'))
 const Bubblechart = lazy(()=> import( './container/charts/apexcharts/bubble-chart/bubble-chart.tsx'))
 const Suneditor = lazy(()=> import( './container/forms/formeditors/formeditor/formeditor.tsx'))
-const TransactionDetails = lazy(()=> import( './container/moola/transaction-details.tsx'))
-const AqsTransactions = lazy(()=> import( './container/moola/aqs-transactions.tsx'))
-const RegisterApplication = lazy(()=> import( './container/moola/register-application.tsx'))
-const AutoSettlement = lazy(()=> import( './container/moola/auto-settlement.tsx'))
-const Settlement = lazy(()=> import( './container/moola/settlement.tsx'))
-const Report = lazy(()=> import( './container/moola/report.tsx'))
-const UserManagement = lazy(()=> import( './container/moola/user-management.tsx'))
-const DisputePage = lazy(()=> import( './container/moola/dispute-page.tsx'))
-const MyAccount = lazy(()=> import( './container/moola/my-account.tsx'))
+// ── Agent Network Management ──────────────────────────────────────────────
+const AgentWorkspace       = lazy(()=> import('./container/agent/agent-workspace.tsx'))
+const AgentAnalytics       = lazy(()=> import('./container/agent/agent-analytics.tsx'))
+const AgentLoans           = lazy(()=> import('./container/agent/agent-loans.tsx'))
+const AgentSupport         = lazy(()=> import('./container/agent/agent-support.tsx'))
+const AgentEarnings        = lazy(()=> import('./container/agent/agent-earnings.tsx'))
+const AgentProfile         = lazy(()=> import('./container/agent/agent-profile.tsx'))
+const AgentOverview        = lazy(()=> import('./container/agent/agent-overview.tsx'))
+const AgentLifecycle       = lazy(()=> import('./container/agent/agent-lifecycle.tsx'))
+const FloatManagement      = lazy(()=> import('./container/agent/float-management.tsx'))
+const AgentOperations      = lazy(()=> import('./container/agent/agent-operations.tsx'))
+const IssueManagement      = lazy(()=> import('./container/agent/issue-management.tsx'))
+const PerformanceTracking  = lazy(()=> import('./container/agent/performance-tracking.tsx'))
+const AlertsMonitoring     = lazy(()=> import('./container/agent/alerts-monitoring.tsx'))
+const SubAgents            = lazy(()=> import('./container/agent/sub-agents.tsx'))
+const AgentTransactions    = lazy(()=> import('./container/agent/agent-transactions.tsx'))
+const AgentReports         = lazy(()=> import('./container/agent/reports.tsx'))
+const AgentRecruitment     = lazy(()=> import('./container/agent/agent-recruitment.tsx'))
+// ── New Role Dashboards ────────────────────────────────────────────────────
+const NetworkManagerDashboard = lazy(()=> import('./container/agent/network-manager-dashboard.tsx'))
+const FinanceDashboard        = lazy(()=> import('./container/agent/finance-dashboard.tsx'))
+const FinanceReconciliation  = lazy(()=> import('./container/agent/finance-reconciliation.tsx'))
+const TCDashboard             = lazy(()=> import('./container/agent/tc-dashboard.tsx'))
+const TCAgents                = lazy(()=> import('./container/agent/tc-agents.tsx'))
+const TCSectors               = lazy(()=> import('./container/agent/tc-sectors.tsx'))
+const TCReports               = lazy(()=> import('./container/agent/tc-reports.tsx'))
+const SCDashboard             = lazy(()=> import('./container/agent/sc-dashboard.tsx'))
+// ── Admin Pages ───────────────────────────────────────────────────────────
+const AdminDashboard       = lazy(()=> import('./container/admin/admin-dashboard.tsx'))
+const AdminUsers           = lazy(()=> import('./container/admin/admin-users.tsx'))
+const AdminKyc             = lazy(()=> import('./container/admin/admin-kyc.tsx'))
+const AdminFraud           = lazy(()=> import('./container/admin/admin-fraud.tsx'))
+const AdminAudit           = lazy(()=> import('./container/admin/admin-audit.tsx'))
+const AdminReports         = lazy(()=> import('./container/admin/admin-reports.tsx'))
+const AdminLoans           = lazy(()=> import('./container/admin/admin-loans.tsx'))
+
 const Loader =lazy(()=>import( './components/common/loader/loader.tsx'))
 import "../src/assets/scss/tailwind/_tailwind.scss"
 import './index.scss'
@@ -233,25 +258,56 @@ ReactDOM.createRoot(document.getElementById('root')!).render(
                     <Route path={`${import.meta.env.BASE_URL}dashboards/courses`} element={<Courses/>} />
                     <Route path={`${import.meta.env.BASE_URL}dashboards/personal`} element={<Personal/>} />
 
-                    <Route path={`${import.meta.env.BASE_URL}moola/transactions`} element={<TransactionDetails/>} />
-                    <Route path={`${import.meta.env.BASE_URL}moola/data-collections/transaction-details`} element={<TransactionDetails/>} />
-                    <Route path={`${import.meta.env.BASE_URL}moola/aqs-transactions`} element={<AqsTransactions/>} />
-                    <Route path={`${import.meta.env.BASE_URL}moola/data-collections/form-list`} element={<AqsTransactions/>} />
-                    <Route path={`${import.meta.env.BASE_URL}moola/data-collections/data-collectors`} element={<AqsTransactions/>} />
-                    <Route path={`${import.meta.env.BASE_URL}moola/data-collections/add-data-collectors`} element={<AqsTransactions/>} />
-                    <Route path={`${import.meta.env.BASE_URL}moola/register-application`} element={<RegisterApplication/>} />
-                    <Route path={`${import.meta.env.BASE_URL}moola/auto-settlement`} element={<AutoSettlement/>} />
-                    <Route path={`${import.meta.env.BASE_URL}moola/bank-details`} element={<AutoSettlement/>} />
-                    <Route path={`${import.meta.env.BASE_URL}moola/settlement`} element={<Settlement/>} />
-                    <Route path={`${import.meta.env.BASE_URL}moola/report`} element={<Report/>} />
-                    <Route path={`${import.meta.env.BASE_URL}moola/user-management`} element={<UserManagement/>} />
-                    <Route path={`${import.meta.env.BASE_URL}moola/disputes`} element={<DisputePage/>} />
-                    <Route path={`${import.meta.env.BASE_URL}moola/my-account`} element={<MyAccount/>} />
-
-                    <Route path={`${import.meta.env.BASE_URL}moola/momo-collections/transactions`} element={<MomoCollectionsTransactions />} />
-                    <Route path={`${import.meta.env.BASE_URL}moola/momo-collections/report-and-analytics`} element={<MomoCollectionsReportAnalytics />} />
-
-                      <Route path={`${import.meta.env.BASE_URL}moola/service-management/service-fees`} element={<ServiceFeeManagement />} />
+                    {/* ── Agent (field agent) ── */}
+                    <Route path={`${import.meta.env.BASE_URL}agent/workspace`}    element={<ProtectedRoute allowedRoles={["agent","sector_champion","territory_coordinator","agent_network_manager","super_admin"]}><AgentWorkspace/></ProtectedRoute>}    />
+                    <Route path={`${import.meta.env.BASE_URL}agent/analytics`}    element={<ProtectedRoute allowedRoles={["agent","sector_champion","territory_coordinator","agent_network_manager","super_admin"]}><AgentAnalytics/></ProtectedRoute>}    />
+                    <Route path={`${import.meta.env.BASE_URL}agent/loans`}        element={<ProtectedRoute allowedRoles={["agent","super_admin"]}><AgentLoans/></ProtectedRoute>}        />
+                    <Route path={`${import.meta.env.BASE_URL}agent/support`}      element={<ProtectedRoute allowedRoles={["agent","sector_champion","territory_coordinator","agent_network_manager","super_admin"]}><AgentSupport/></ProtectedRoute>}      />
+                    <Route path={`${import.meta.env.BASE_URL}agent/earnings`}     element={<ProtectedRoute allowedRoles={["agent","super_admin"]}><AgentEarnings/></ProtectedRoute>}     />
+                    <Route path={`${import.meta.env.BASE_URL}agent/profile`}      element={<ProtectedRoute allowedRoles={["agent","sector_champion","territory_coordinator","agent_network_manager","finance","super_admin"]}><AgentProfile/></ProtectedRoute>}      />
+                    <Route path={`${import.meta.env.BASE_URL}agent/float`}        element={<ProtectedRoute allowedRoles={["agent","sector_champion","territory_coordinator","agent_network_manager","super_admin"]}><FloatManagement/></ProtectedRoute>}      />
+                    <Route path={`${import.meta.env.BASE_URL}agent/transactions`} element={<ProtectedRoute allowedRoles={["agent","sector_champion","territory_coordinator","agent_network_manager","finance","super_admin"]}><AgentTransactions/></ProtectedRoute>} />
+                    {/* ── Shared management pages ── */}
+                    <Route path={`${import.meta.env.BASE_URL}agent/overview`}     element={<ProtectedRoute allowedRoles={["super_admin","agent_network_manager","territory_coordinator","sector_champion"]}><AgentOverview/></ProtectedRoute>}        />
+                    <Route path={`${import.meta.env.BASE_URL}agent/lifecycle`}    element={<ProtectedRoute allowedRoles={["super_admin","agent_network_manager","territory_coordinator","sector_champion"]}><AgentLifecycle/></ProtectedRoute>}       />
+                    <Route path={`${import.meta.env.BASE_URL}agent/operations`}   element={<ProtectedRoute allowedRoles={["super_admin","agent_network_manager","territory_coordinator","sector_champion"]}><AgentOperations/></ProtectedRoute>}      />
+                    <Route path={`${import.meta.env.BASE_URL}agent/issues`}       element={<ProtectedRoute allowedRoles={["super_admin","agent_network_manager","territory_coordinator","sector_champion"]}><IssueManagement/></ProtectedRoute>}      />
+                    <Route path={`${import.meta.env.BASE_URL}agent/performance`}  element={<ProtectedRoute allowedRoles={["super_admin","agent_network_manager","territory_coordinator","sector_champion"]}><PerformanceTracking/></ProtectedRoute>}  />
+                    <Route path={`${import.meta.env.BASE_URL}agent/alerts`}       element={<ProtectedRoute allowedRoles={["super_admin","agent_network_manager","territory_coordinator","sector_champion"]}><AlertsMonitoring/></ProtectedRoute>}     />
+                    <Route path={`${import.meta.env.BASE_URL}agent/sub-agents`}   element={<ProtectedRoute allowedRoles={["super_admin","agent_network_manager","territory_coordinator","sector_champion"]}><SubAgents/></ProtectedRoute>}     />
+                    <Route path={`${import.meta.env.BASE_URL}agent/reports`}      element={<ProtectedRoute allowedRoles={["super_admin","agent_network_manager","territory_coordinator","sector_champion","finance"]}><AgentReports/></ProtectedRoute>}         />
+                    {/* ── Network Manager ── */}
+                    <Route path={`${import.meta.env.BASE_URL}network/dashboard`}      element={<ProtectedRoute allowedRoles={["agent_network_manager","super_admin"]}><NetworkManagerDashboard/></ProtectedRoute>}  />
+                    <Route path={`${import.meta.env.BASE_URL}network/coordinators`}   element={<ProtectedRoute allowedRoles={["agent_network_manager","super_admin"]}><AgentLifecycle/></ProtectedRoute>}            />
+                    <Route path={`${import.meta.env.BASE_URL}network/agents`}         element={<ProtectedRoute allowedRoles={["agent_network_manager","super_admin"]}><SubAgents/></ProtectedRoute>}                 />
+                    <Route path={`${import.meta.env.BASE_URL}network/recruitment`}    element={<ProtectedRoute allowedRoles={["agent_network_manager","territory_coordinator","sector_champion","super_admin"]}><AgentRecruitment/></ProtectedRoute>} />
+                    <Route path={`${import.meta.env.BASE_URL}network/performance`}    element={<ProtectedRoute allowedRoles={["agent_network_manager","super_admin"]}><PerformanceTracking/></ProtectedRoute>}       />
+                    {/* ── Finance ── */}
+                    <Route path={`${import.meta.env.BASE_URL}finance/dashboard`}      element={<ProtectedRoute allowedRoles={["finance","super_admin"]}><FinanceDashboard/></ProtectedRoute>}                 />
+                    <Route path={`${import.meta.env.BASE_URL}finance/float`}          element={<ProtectedRoute allowedRoles={["finance","super_admin"]}><FloatManagement/></ProtectedRoute>}                  />
+                    <Route path={`${import.meta.env.BASE_URL}finance/reconciliation`} element={<ProtectedRoute allowedRoles={["finance","super_admin"]}><FinanceReconciliation/></ProtectedRoute>}         />
+                    <Route path={`${import.meta.env.BASE_URL}finance/issues`}         element={<ProtectedRoute allowedRoles={["finance","super_admin"]}><IssueManagement/></ProtectedRoute>}              />
+                    {/* ── Territory Coordinator ── */}
+                    <Route path={`${import.meta.env.BASE_URL}tc/dashboard`} element={<ProtectedRoute allowedRoles={["territory_coordinator","super_admin"]}><TCDashboard/></ProtectedRoute>}                  />
+                    <Route path={`${import.meta.env.BASE_URL}tc/sectors`}   element={<ProtectedRoute allowedRoles={["territory_coordinator","super_admin"]}><TCSectors/></ProtectedRoute>}                    />
+                    <Route path={`${import.meta.env.BASE_URL}tc/agents`}    element={<ProtectedRoute allowedRoles={["territory_coordinator","super_admin"]}><TCAgents/></ProtectedRoute>}                     />
+                    <Route path={`${import.meta.env.BASE_URL}tc/float`}     element={<ProtectedRoute allowedRoles={["territory_coordinator","super_admin"]}><FloatManagement/></ProtectedRoute>}              />
+                    <Route path={`${import.meta.env.BASE_URL}tc/reports`}   element={<ProtectedRoute allowedRoles={["territory_coordinator","super_admin"]}><TCReports/></ProtectedRoute>}                    />
+                    {/* ── Sector Champion ── */}
+                    <Route path={`${import.meta.env.BASE_URL}sc/dashboard`} element={<ProtectedRoute allowedRoles={["sector_champion","super_admin"]}><SCDashboard/></ProtectedRoute>}                       />
+                    <Route path={`${import.meta.env.BASE_URL}sc/agents`}    element={<ProtectedRoute allowedRoles={["sector_champion","super_admin"]}><SubAgents/></ProtectedRoute>}                        />
+                    <Route path={`${import.meta.env.BASE_URL}sc/float`}     element={<ProtectedRoute allowedRoles={["sector_champion","super_admin"]}><FloatManagement/></ProtectedRoute>}                    />
+                    <Route path={`${import.meta.env.BASE_URL}sc/analytics`} element={<ProtectedRoute allowedRoles={["sector_champion","super_admin"]}><PerformanceTracking/></ProtectedRoute>}                />
+                    <Route path={`${import.meta.env.BASE_URL}sc/reports`}   element={<ProtectedRoute allowedRoles={["sector_champion","super_admin"]}><AgentReports/></ProtectedRoute>}                       />
+                    {/* ── Admin (Super Admin) ── */}
+                    <Route path={`${import.meta.env.BASE_URL}admin/dashboard`} element={<ProtectedRoute allowedRoles={["super_admin"]}><AdminDashboard/></ProtectedRoute>}                                   />
+                    <Route path={`${import.meta.env.BASE_URL}admin/users`}     element={<ProtectedRoute allowedRoles={["super_admin"]}><AdminUsers/></ProtectedRoute>}                                       />
+                    <Route path={`${import.meta.env.BASE_URL}admin/kyc`}       element={<ProtectedRoute allowedRoles={["super_admin"]}><AdminKyc/></ProtectedRoute>}                                         />
+                    <Route path={`${import.meta.env.BASE_URL}admin/fraud`}     element={<ProtectedRoute allowedRoles={["super_admin"]}><AdminFraud/></ProtectedRoute>}                                       />
+                    <Route path={`${import.meta.env.BASE_URL}admin/audit`}     element={<ProtectedRoute allowedRoles={["super_admin"]}><AdminAudit/></ProtectedRoute>}                                       />
+                    <Route path={`${import.meta.env.BASE_URL}admin/float`}     element={<ProtectedRoute allowedRoles={["super_admin","finance"]}><FloatManagement/></ProtectedRoute>}                        />
+                    <Route path={`${import.meta.env.BASE_URL}admin/reports`}   element={<ProtectedRoute allowedRoles={["super_admin","finance"]}><AdminReports/></ProtectedRoute>}                           />
+                    <Route path={`${import.meta.env.BASE_URL}admin/loans`}     element={<ProtectedRoute allowedRoles={["super_admin"]}><AdminLoans/></ProtectedRoute>}                                       />
 
                     <Route path={`${import.meta.env.BASE_URL}pages/about-us`} element={<AboutUs/>} />
 

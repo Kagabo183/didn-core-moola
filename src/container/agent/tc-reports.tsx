@@ -1,0 +1,205 @@
+/**
+ * TC — REPORTS PAGE
+ * Single purpose: generate and export territory reports.
+ * Date filter + summary cards + transaction table + PDF/Excel export.
+ */
+import { FC, Fragment, useState } from "react";
+import Pageheader from "../../components/common/page-header/pageheader";
+import { useDemoStore, fmtRWF } from "../../store/demoStore";
+import { useAuth } from "../../components/common/contextapi";
+import jsPDF from "jspdf";
+import * as XLSX from "xlsx";
+import { getRowNumber, TABLE_NO_CELL_CLASS, TABLE_NO_HEADER_CLASS } from "../../lib/tableNumbering";
+
+type Period = "today" | "week" | "month";
+
+const txTypeLabel: Record<string, string> = {
+  cash_in: "Cash In", cash_out: "Cash Out", float_purchase: "Float Purchase",
+  float_loan: "Float Loan", float_distribution: "Distribution",
+};
+
+const TCReports: FC = () => {
+  const { user } = useAuth();
+  const { state, getAgentsByTerritory, getSectorsByTerritory, getTodayTx, getWeekTx, getMonthTx, getTerritoryFloatTotal } = useDemoStore();
+
+  const myTerritoryId = user?.territoryId ?? state.territories[0]?.id ?? "TER-01";
+  const myTerritory   = state.territories.find(t => t.id === myTerritoryId);
+
+  const [period, setPeriod] = useState<Period>("week");
+
+  const myAgents   = getAgentsByTerritory(myTerritoryId);
+  const mySectors  = getSectorsByTerritory(myTerritoryId);
+  const floatTotal = getTerritoryFloatTotal(myTerritoryId);
+
+  const todayTx = getTodayTx({ territoryId: myTerritoryId });
+  const weekTx  = getWeekTx({ territoryId: myTerritoryId });
+  const monthTx = getMonthTx({ territoryId: myTerritoryId });
+
+  const reportTx  = period === "today" ? todayTx : period === "week" ? weekTx : monthTx;
+  const completed = reportTx.filter(t => t.status === "completed");
+  const failed    = reportTx.filter(t => t.status === "failed");
+  const volume    = completed.reduce((s, t) => s + t.amount, 0);
+
+  const exportPDF = () => {
+    const doc = new jsPDF();
+    const label = period.charAt(0).toUpperCase() + period.slice(1);
+    doc.setFontSize(16);
+    doc.text(`Territory Report — ${myTerritory?.name ?? "Territory"}`, 14, 20);
+    doc.setFontSize(10);
+    doc.text(`Coordinator: ${myTerritory?.coordinatorName ?? ""}`, 14, 30);
+    doc.text(`Period: ${label}  |  Generated: ${new Date().toLocaleString()}`, 14, 38);
+    doc.text(`Volume: ${fmtRWF(volume)}`, 14, 48);
+    doc.text(`Transactions: ${reportTx.length} total, ${failed.length} failed`, 14, 56);
+    doc.text(`Float Total: ${fmtRWF(floatTotal)}`, 14, 64);
+    doc.text(`Active Agents: ${myAgents.filter(a => a.status === "active").length} / ${myAgents.length}`, 14, 72);
+    let y = 86;
+    doc.setFontSize(12);
+    doc.text("Transactions", 14, y); y += 8;
+    doc.setFontSize(8);
+    reportTx.slice(0, 40).forEach(t => {
+      const sec = state.sectors.find(s => s.id === t.sectorId);
+      doc.text(
+        `${t.id}  ${t.agentName}  ${sec?.name ?? ""}  ${txTypeLabel[t.type] ?? t.type}  ${fmtRWF(t.amount)}  ${t.status}`,
+        14, y
+      );
+      y += 6;
+      if (y > 270) { doc.addPage(); y = 20; }
+    });
+    doc.save(`territory-report-${period}.pdf`);
+  };
+
+  const exportExcel = () => {
+    const txRows = reportTx.map(t => ({
+      "ID": t.id,
+      "Agent": t.agentName,
+      "Sector": state.sectors.find(s => s.id === t.sectorId)?.name ?? "",
+      "Type": txTypeLabel[t.type] ?? t.type,
+      "Amount (RWF)": t.amount,
+      "Status": t.status,
+      "Date": new Date(t.date).toLocaleString(),
+    }));
+    const agentRows = myAgents.map(a => ({
+      "Name": a.name,
+      "Phone": a.phone,
+      "Sector": mySectors.find(s => s.id === a.sectorId)?.name ?? "",
+      "Status": a.status,
+      "Float (RWF)": a.floatBalance,
+      "Volume (RWF)": a.totalVolume,
+      "Txns": a.txCount,
+      "Last Active": a.lastActive,
+    }));
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(txRows), "Transactions");
+    XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(agentRows), "Agents");
+    XLSX.writeFile(wb, `territory-report-${period}.xlsx`);
+  };
+
+  return (
+    <Fragment>
+      <Pageheader currentpage="Reports" activepage="Territory Coordinator" mainpage="Reports" />
+
+      <div className="space-y-5">
+
+        {/* Period selector + Export buttons */}
+        <div className="bg-white dark:bg-bodybg2 rounded-xl border border-gray-100 dark:border-defaultborder/10 p-4 shadow-sm flex flex-wrap items-center gap-3">
+          <span className="text-sm font-semibold text-gray-700 dark:text-white">Period:</span>
+          {(["today", "week", "month"] as const).map(p => (
+            <button
+              key={p}
+              onClick={() => setPeriod(p)}
+              className={`px-4 py-1.5 rounded-lg text-sm font-semibold capitalize transition-colors ${
+                period === p
+                  ? "bg-indigo-600 text-white"
+                  : "bg-gray-100 text-gray-600 dark:bg-bodybg dark:text-white/60 hover:bg-gray-200"
+              }`}
+            >
+              {p}
+            </button>
+          ))}
+          <div className="ml-auto flex gap-2">
+            <button
+              onClick={exportPDF}
+              className="px-4 py-2 bg-indigo-600 text-white rounded-lg text-sm font-semibold hover:bg-indigo-700 flex items-center gap-1.5"
+            >
+              <i className="bx bx-file-pdf" /> Export PDF
+            </button>
+            <button
+              onClick={exportExcel}
+              className="px-4 py-2 bg-green-600 text-white rounded-lg text-sm font-semibold hover:bg-green-700 flex items-center gap-1.5"
+            >
+              <i className="bx bx-spreadsheet" /> Export Excel
+            </button>
+          </div>
+        </div>
+
+        {/* Summary Cards */}
+        <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+          {[
+            { label: "Transactions",  value: String(reportTx.length) },
+            { label: "Volume",        value: fmtRWF(volume) },
+            { label: "Failed",        value: String(failed.length) },
+            { label: "Active Agents", value: `${myAgents.filter(a => a.status === "active").length} / ${myAgents.length}` },
+          ].map(c => (
+            <div key={c.label} className="bg-white dark:bg-bodybg2 rounded-xl border border-gray-100 dark:border-defaultborder/10 p-4 text-center shadow-sm">
+              <p className="text-xs text-gray-400 uppercase tracking-wide font-semibold">{c.label}</p>
+              <p className="text-xl font-bold text-gray-900 dark:text-white mt-1">{c.value}</p>
+            </div>
+          ))}
+        </div>
+
+        {/* Transaction Table */}
+        <div className="bg-white dark:bg-bodybg2 rounded-xl border border-gray-100 dark:border-defaultborder/10 p-5 shadow-sm overflow-x-auto">
+          <h3 className="font-semibold text-gray-800 dark:text-white mb-4">
+            Transactions — {period.charAt(0).toUpperCase() + period.slice(1)}
+          </h3>
+          <table className="w-full text-sm">
+            <thead>
+              <tr className="border-b border-gray-100 dark:border-defaultborder/10 text-left">
+                <th className={TABLE_NO_HEADER_CLASS}>No.</th>
+                {["ID", "Agent", "Sector", "Type", "Amount", "Status", "Date"].map(h => (
+                  <th key={h} className="pb-2 font-semibold text-gray-500 text-xs">{h}</th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {reportTx.slice(0, 50).map((tx, index) => {
+                const sc: Record<string, string> = {
+                  completed: "text-green-600 bg-green-50",
+                  pending:   "text-yellow-600 bg-yellow-50",
+                  failed:    "text-red-600 bg-red-50",
+                };
+                const sec = state.sectors.find(s => s.id === tx.sectorId);
+                return (
+                  <tr key={tx.id} className="border-b border-gray-50 dark:border-defaultborder/5 hover:bg-gray-50 dark:hover:bg-bodybg">
+                    <td className={TABLE_NO_CELL_CLASS}>{getRowNumber(index, 1, Math.min(reportTx.length, 50) || 1)}</td>
+                    <td className="py-2.5 font-mono text-xs text-gray-400">{tx.id}</td>
+                    <td className="py-2.5 font-medium text-gray-800 dark:text-white">{tx.agentName}</td>
+                    <td className="py-2.5 text-xs text-gray-500">{sec?.name ?? "—"}</td>
+                    <td className="py-2.5 text-gray-600">{txTypeLabel[tx.type] ?? tx.type}</td>
+                    <td className="py-2.5 font-semibold text-gray-800 dark:text-white">{fmtRWF(tx.amount)}</td>
+                    <td className="py-2.5">
+                      <span className={`px-2 py-0.5 rounded-full text-xs font-semibold ${sc[tx.status] ?? "bg-gray-100 text-gray-600"}`}>
+                        {tx.status}
+                      </span>
+                    </td>
+                    <td className="py-2.5 text-xs text-gray-400">
+                      {new Date(tx.date).toLocaleString("en", { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })}
+                    </td>
+                  </tr>
+                );
+              })}
+              {reportTx.length === 0 && (
+                <tr>
+                  <td colSpan={8} className="py-10 text-center text-gray-400 text-sm">No transactions for this period.</td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+
+      </div>
+    </Fragment>
+  );
+};
+
+export default TCReports;

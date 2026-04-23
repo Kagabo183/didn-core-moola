@@ -1,109 +1,36 @@
 import  { Fragment, useState, useEffect, FC } from "react";
 import { connect } from "react-redux";
 import SimpleBar from 'simplebar-react';
-import { MenuItems } from "./nav";
+import { MenuItems, getMenuByRole } from "./nav";
 import store from "../../../redux/store";
 import { Link, useLocation } from "react-router-dom";
 import { ThemeChanger } from "../../../redux/action";
+import { useAuth } from "../contextapi";
 // import SpkButton from "../../../@spk/uielements/spk-button";
 // import SpkOverlay from "../../../@spk/uielements/spk-overlay";
 
 interface SidebarProps { }
 
 const Sidebar: FC<SidebarProps> = ({ local_varaiable, ThemeChanger }: any) => {
+	const { user } = useAuth();
 	const [menuitems, setMenuitems] = useState(MenuItems);
-	const [userRole, setUserRole] = useState("");
 	const [openMenus, setOpenMenus] = useState<{ [key: string]: boolean }>({});
-	const normalizedRole = (userRole || "").toLowerCase();
-	const isStaffRole = normalizedRole === "staff" || normalizedRole === "stuff";
-	const isCorporateRole = normalizedRole === "corporate";
-	const staffHiddenMenuTitles = new Set([
-		"Moola Plus",
-		"Transaction Details",
-		"Register Application",
-		"Auto Settlement",
-		"Report",
-		"User Management",
-		"Dispute Page",
-		"My Account",
-		"LOGS & CHARTS",
-		"Transactions",
-		"Charts",
-	]);
-	const isStaffDisabledItem = (title?: string, menutitle?: string) => {
-		if (!isStaffRole) return false;
-		return staffHiddenMenuTitles.has(title || menutitle || "");
+	const isStaffDisabledItem = (_title?: string, _menutitle?: string) => false;
+
+	const toggleMenu = (index: number) => {
+		setOpenMenus((prev) => ({
+			...prev,
+			[index]: !prev[index],
+		}));
 	};
-	const corporateMenuWhitelist = new Set([
-		"Analytics",
-		"Dashboards",
-		"MOOLA",
-		"Dashboard",
-		"Transaction Details",
-		"Register Application",
-		"Auto Settlement",
-		"Report",
-		"Dispute Page",
-		"My Account",
-	]);
 
-const toggleMenu = (index: number) => {
-  setOpenMenus((prev) => ({
-    ...prev,
-    [index]: !prev[index], // Toggle the submenu open/close
-  }));
-};
-	// const [role, setRole] = useState("");
-  // Declare filtered menu items once
-// Filter the menu items based on user role
-let filteredMenuItems = MenuItems.map((item: any) => {
-	if (isStaffRole) {
-		return item;
-	}
+	// Filter nav items by the current user's role
+	const filteredMenuItems = getMenuByRole(user?.role);
 
-	if (isCorporateRole && !corporateMenuWhitelist.has(item.title || item.menutitle)) {
-		return null;
-	}
-
-	if (item.type === "sub") {
-		const filteredChildren = item.children?.filter((child: any) => {
-			if (isStaffRole) {
-				return true;
-			}
-
-			if (isCorporateRole) {
-				return !child.roles || child.roles.some((role: string) => role.toLowerCase() === "corporate");
-			}
-
-			return !child.roles || child.roles.some((role: string) => role.toLowerCase() === normalizedRole);
-		});
-
-		if (!filteredChildren || filteredChildren.length === 0) return null;
-
-		return { ...item, children: filteredChildren };
-	}
-
-	if (isCorporateRole) {
-		return !item.roles || item.roles.some((role: string) => role.toLowerCase() === "corporate") ? item : null;
-	}
-
-	return !item.roles || item.roles.some((role: string) => role.toLowerCase() === normalizedRole) ? item : null;
-}).filter(Boolean); // Remove null values
 	useEffect(() => {
-		
-		const storedData = localStorage.getItem("userData");
-  
-		if (storedData) {
-			const parsedData = JSON.parse(storedData);
-			const role = String(parsedData?.role || "").toLowerCase();
-  
-			//setData(JSON.parse(storedData));
-		  
-			
-		    setUserRole(role === "stuff" ? "Staff" : parsedData.role)
-		}
-		
-	}, []);
+		// menuitems state is used for active/selected mutation; seed from filtered set
+		setMenuitems(getMenuByRole(user?.role));
+	}, [user?.role]);
 
 	function closeMenu() {
 		const closeMenudata = (items: any) => {
@@ -726,7 +653,7 @@ let filteredMenuItems = MenuItems.map((item: any) => {
 						</div>
 						<div className="min-w-0 sidebar-brand-text">
 							<h1 className="text-sm sm:text-lg font-bold text-primary dark:text-white tracking-tight leading-tight truncate">MoolaCore</h1>
-							<p className="text-[10px] sm:text-xs text-gray-500 dark:text-white/50 -mt-0.5 truncate">Financial Dashboard</p>
+							<p className="text-[10px] sm:text-xs text-gray-500 dark:text-white/50 -mt-0.5 truncate">Agent Network</p>
 						</div>
 					</Link>
 				</div>
