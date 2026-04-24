@@ -12,6 +12,7 @@ import { getRowNumber, TABLE_NO_CELL_CLASS, TABLE_NO_HEADER_CLASS } from "../../
 import jsPDF from "jspdf";
 import * as XLSX from "xlsx";
 import { AdminDateRangeBar, filterByAdminRange, getRangeMeta, useAdminDateRange } from "../admin/admin-date-range";
+import { pdfHeader, pdfSummaryBox, pdfSection, pdfTable, pdfFooters } from "../../lib/pdfUtils";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -111,51 +112,49 @@ const Reports: FC = () => {
   // ── Export PDF ───────────────────────────────────────────────────────────
   const exportPDF = () => {
     const doc = new jsPDF();
-    const pw  = doc.internal.pageSize.getWidth();
-    const now = new Date().toLocaleString();
-    const periodLabel = rangeMeta.label;
+    let y = pdfHeader(doc, "Network Report", [
+      `Period: ${rangeMeta.label}  ·  Role: ${role.replace(/_/g, " ")}  ·  By: ${user?.name ?? "—"}`,
+    ]);
 
-    doc.setFillColor(99, 102, 241);
-    doc.rect(0, 0, pw, 38, "F");
-    doc.setTextColor(255, 255, 255);
-    doc.setFontSize(15); doc.setFont("helvetica", "bold");
-    doc.text("MoolaCore — Network Report", 14, 14);
-    doc.setFontSize(9); doc.setFont("helvetica", "normal");
-    doc.text(`Period: ${periodLabel}  |  Role: ${role.replace(/_/g, " ")}  |  By: ${user?.name ?? "—"}`, 14, 24);
-    doc.text(`Generated: ${now}`, 14, 32);
+    y = pdfSummaryBox(doc, y, [
+      { label: "Total Volume (Completed)", value: fmtRWF(totalVol) },
+      { label: "Transactions",             value: String(scopedTx.length) },
+      { label: "Completed",                value: String(completedTx.length) },
+      { label: "Failed",                   value: String(failedTx.length) },
+      { label: "Success Rate",             value: `${successPct}%` },
+      { label: "Active Agents",            value: String(activeCount) },
+    ], 3);
 
-    doc.setTextColor(30, 30, 30);
-    let y = 50;
-
-    // Summary box
-    doc.setFillColor(248, 250, 252);
-    doc.rect(14, y - 4, pw - 28, 36, "F");
-    doc.setFontSize(9);
-    doc.setFont("helvetica", "bold"); doc.text("Summary", 18, y + 2);
-    doc.setFont("helvetica", "normal");
-    doc.text(`Total Volume (Completed): ${fmtRWF(totalVol)}`, 18, y + 10);
-    doc.text(`Transactions: ${scopedTx.length}  |  Completed: ${completedTx.length}  |  Failed: ${failedTx.length}  |  Pending: ${pendingTx.length}`, 18, y + 18);
-    doc.text(`Success Rate: ${successPct}%  |  Network Float: ${fmtRWF(totalFloat)}  |  Active Agents: ${activeCount}`, 18, y + 26);
-    y += 44;
-
-    // Top agents
-    doc.setFontSize(11); doc.setFont("helvetica", "bold"); doc.text("Top Agents by Volume", 14, y); y += 8;
-    doc.setFontSize(8); doc.setFont("helvetica", "normal");
-    topAgents.forEach((a, i) => {
-      doc.text(`${i + 1}. ${a.name} (${a.id})  —  ${fmtRWF(a.vol)}  (${a.count} txns)`, 14, y);
-      y += 6;
-      if (y > 272) { doc.addPage(); y = 20; }
-    });
-    y += 4;
-
-    // Type breakdown
-    doc.setFontSize(11); doc.setFont("helvetica", "bold"); doc.text("Volume by Type", 14, y); y += 8;
-    doc.setFontSize(8); doc.setFont("helvetica", "normal");
-    typeBreakdown.forEach(([type, amt]) => {
-      doc.text(`${TX_TYPE_LABEL[type] ?? type}: ${fmtRWF(amt)}`, 14, y);
-      y += 6;
+    y = pdfSection(doc, y, "Top Agents by Volume");
+    pdfTable(doc, {
+      startY: y,
+      head: [["Rank", "Agent", "Agent ID", "Volume (RWF)", "Transactions"]],
+      body: topAgents.map((a, i) => [
+        i + 1,
+        a.name,
+        a.id,
+        fmtRWF(a.vol),
+        a.count,
+      ]),
+      columnStyles: { 3: { halign: "right" }, 4: { halign: "right" } },
     });
 
+    y = (doc as any).lastAutoTable.finalY + 10;
+    if (y > 250) { doc.addPage(); y = 20; }
+
+    y = pdfSection(doc, y, "Volume by Transaction Type");
+    pdfTable(doc, {
+      startY: y,
+      head: [["Transaction Type", "Volume (RWF)", "Share %"]],
+      body: typeBreakdown.map(([type, amt]) => [
+        TX_TYPE_LABEL[type] ?? type,
+        fmtRWF(amt),
+        totalVol ? `${Math.round((amt / totalVol) * 100)}%` : "0%",
+      ]),
+      columnStyles: { 1: { halign: "right" }, 2: { halign: "right" } },
+    });
+
+    pdfFooters(doc);
     doc.save(`report-${selectedRange}-${new Date().toISOString().split("T")[0]}.pdf`);
   };
 

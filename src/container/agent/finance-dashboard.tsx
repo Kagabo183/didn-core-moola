@@ -9,6 +9,7 @@ import Pageheader from "../../components/common/page-header/pageheader";
 import { useDemoStore, fmtRWF, fmtK, DemoTransaction } from "../../store/demoStore";
 import jsPDF from "jspdf";
 import * as XLSX from "xlsx";
+import { pdfHeader, pdfSummaryBox, pdfSection, pdfTable, pdfFooters } from "../../lib/pdfUtils";
 import { getRowNumber, TABLE_NO_CELL_CLASS, TABLE_NO_HEADER_CLASS } from "../../lib/tableNumbering";
 
 const StatCard = ({ label, value, sub, icon, color, bgColor }: any) => (
@@ -143,24 +144,43 @@ const FinanceDashboard: FC = () => {
   // Export functions
   const exportPDF = () => {
     const doc = new jsPDF();
-    doc.setFontSize(16);
-    doc.text("Finance Report — MoolaCore", 14, 20);
-    doc.setFontSize(10);
-    doc.text(`Generated: ${new Date().toLocaleString()}`, 14, 28);
-    doc.text(`Month Volume: ${fmtRWF(monthVol)}`, 14, 38);
-    doc.text(`Week Volume:  ${fmtRWF(weekVol)}`,  14, 46);
-    doc.text(`Today Volume: ${fmtRWF(todayVol)}`, 14, 54);
-    doc.text(`Failed Txns:  ${failedCount}`,       14, 62);
-    doc.text(`Network Float: ${fmtRWF(getNetworkFloatTotal())}`, 14, 70);
-    let y = 84;
-    doc.setFontSize(12); doc.text("Recent Transactions", 14, y); y += 8;
-    doc.setFontSize(9);
-    filteredTx.slice(0,20).forEach(tx => {
-      doc.text(`${tx.id}  ${tx.agentName}  ${txTypeLabel[tx.type]}  ${fmtRWF(tx.amount)}  ${tx.status}`, 14, y);
-      y += 7;
-      if (y > 270) { doc.addPage(); y = 20; }
+    let y = pdfHeader(doc, "Finance Dashboard Report", [
+      `Records: ${filteredTx.length}  ·  Network Float: ${fmtRWF(getNetworkFloatTotal())}`,
+    ]);
+
+    y = pdfSummaryBox(doc, y, [
+      { label: "Month Volume",  value: fmtRWF(monthVol) },
+      { label: "Week Volume",   value: fmtRWF(weekVol) },
+      { label: "Today Volume",  value: fmtRWF(todayVol) },
+      { label: "Failed (Month)", value: String(failedCount) },
+      { label: "Network Float", value: fmtRWF(getNetworkFloatTotal()) },
+      { label: "Low Float Agents", value: String(getLowFloatAgents(10000).length) },
+    ], 3);
+
+    y = pdfSection(doc, y, "Transaction Ledger");
+    pdfTable(doc, {
+      startY: y,
+      head: [["#", "Reference", "Actor", "Actor Role", "From", "To", "Type", "Amount (RWF)", "Status", "Date"]],
+      body: filteredTx.slice(0, 400).map((tx, i) => [
+        i + 1,
+        tx.id,
+        tx.agentName,
+        actorRoleLabel[tx.type] ?? "Agent",
+        tx.agentName,
+        getReceiver(tx),
+        txTypeLabel[tx.type] ?? tx.type,
+        fmtRWF(tx.amount),
+        tx.status,
+        new Date(tx.date).toLocaleDateString("en", { month: "short", day: "numeric" }),
+      ]),
+      columnStyles: {
+        0: { cellWidth: 8 },
+        7: { halign: "right" },
+      },
     });
-    doc.save("finance-report.pdf");
+
+    pdfFooters(doc);
+    doc.save(`finance-report-${new Date().toISOString().split("T")[0]}.pdf`);
   };
 
   const exportExcel = () => {

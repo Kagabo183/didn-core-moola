@@ -9,7 +9,7 @@ import Pageheader from "../../components/common/page-header/pageheader";
 import { useDemoStore, fmtRWF } from "../../store/demoStore";
 import type { DemoTransaction } from "../../store/demoStore";
 import jsPDF from "jspdf";
-import autoTable from "jspdf-autotable";
+import { pdfHeader, pdfSummaryBox, pdfTable, pdfFooters } from "../../lib/pdfUtils";
 import * as XLSX from "xlsx";
 import { getRowNumber, TABLE_NO_CELL_CLASS, TABLE_NO_HEADER_CLASS } from "../../lib/tableNumbering";
 
@@ -108,65 +108,61 @@ const FinanceReconciliation: FC = () => {
 
   const exportPdf = () => {
     const doc = new jsPDF({ orientation: "landscape" });
-    const now = new Date().toLocaleString();
+    const reconciledCount = visible.filter(r => r.reconStatus === "reconciled").length;
+    const pendingCount    = visible.filter(r => r.reconStatus === "pending").length;
+    const flaggedCount    = visible.filter(r => r.reconStatus === "flagged").length;
+    const totalAmt        = visible.reduce((s, r) => s + r.amount, 0);
 
-    // ── Header bar ──────────────────────────────────────────────────────
-    doc.setFillColor(30, 41, 59); // slate-800
-    doc.rect(0, 0, 297, 20, "F");
-    doc.setTextColor(255, 255, 255);
-    doc.setFontSize(13);
-    doc.setFont("helvetica", "bold");
-    doc.text("DDIN — Finance Reconciliation Report", 14, 13);
+    let y = pdfHeader(doc, "Finance Reconciliation Report", [
+      `Rows: ${visible.length}  ·  Filter: ${filter === "all" ? "All" : filter}`,
+    ]);
 
-    // ── Meta row ────────────────────────────────────────────────────────
-    doc.setTextColor(100, 116, 139);
-    doc.setFontSize(8);
-    doc.setFont("helvetica", "normal");
-    doc.text(`Generated: ${now}   |   Total rows: ${visible.length}   |   Reconciled: ${visible.filter(r=>r.reconStatus==="reconciled").length}   |   Pending: ${visible.filter(r=>r.reconStatus==="pending").length}   |   Flagged: ${visible.filter(r=>r.reconStatus==="flagged").length}`, 14, 27);
+    y = pdfSummaryBox(doc, y, [
+      { label: "Total Entries",    value: String(visible.length) },
+      { label: "Reconciled",       value: String(reconciledCount) },
+      { label: "Pending Review",   value: String(pendingCount) },
+      { label: "Flagged",          value: String(flaggedCount) },
+      { label: "Total Amount",     value: fmtRWF(totalAmt) },
+    ], 5);
 
-    // ── Table ────────────────────────────────────────────────────────────
-    autoTable(doc, {
-      startY: 32,
-      head: [["No.", "Tx ID", "Agent", "Type", "Amount (RWF)", "Tx Status", "Recon Status", "Date"]],
+    pdfTable(doc, {
+      startY: y,
+      head: [["#", "Transaction ID", "Agent", "Type", "Amount (RWF)", "Tx Status", "Recon Status", "Date"]],
       body: visible.map((row, i) => [
-        getRowNumber(i, 1, visible.length || 1),
+        i + 1,
         row.id,
         row.agentName,
         RECON_LABELS[row.type],
-        row.amount.toLocaleString(),
+        fmtRWF(row.amount),
         row.status,
         row.reconStatus,
-        row.date,
+        new Date(row.date).toLocaleDateString("en", { month: "short", day: "numeric", year: "2-digit" }),
       ]),
-      styles: { fontSize: 8, cellPadding: 3 },
-      headStyles: { fillColor: [30, 41, 59], textColor: 255, fontStyle: "bold" },
-      alternateRowStyles: { fillColor: [248, 250, 252] },
       columnStyles: {
-        0: { halign: "center", cellWidth: 8 },
+        0: { cellWidth: 8 },
         4: { halign: "right" },
         5: { halign: "center" },
-        6: {
-          halign: "center",
-          fontStyle: "bold",
-        },
+        6: { halign: "center", fontStyle: "bold" },
       },
-      didParseCell: (data) => {
-        if (data.column.index === 6 && data.section === "body") {
-          const val = data.cell.text[0];
-          if (val === "reconciled") data.cell.styles.textColor = [21, 128, 61];
-          else if (val === "flagged")    data.cell.styles.textColor = [185, 28, 28];
-          else                           data.cell.styles.textColor = [161, 98, 7];
+      didParseCell: (data: any) => {
+        if (data.section !== "body") return;
+        if (data.column.index === 6) {
+          const v = data.cell.text[0];
+          data.cell.styles.textColor =
+            v === "reconciled" ? [21, 128, 61] :
+            v === "flagged"    ? [185, 28, 28] :
+                                 [161, 98, 7];
         }
-        if (data.column.index === 5 && data.section === "body") {
-          const val = data.cell.text[0];
-          if (val === "completed") data.cell.styles.textColor = [21, 128, 61];
-          else if (val === "failed") data.cell.styles.textColor = [185, 28, 28];
+        if (data.column.index === 5) {
+          const v = data.cell.text[0];
+          if (v === "completed") data.cell.styles.textColor = [21, 128, 61];
+          if (v === "failed")    data.cell.styles.textColor = [185, 28, 28];
         }
       },
-      margin: { left: 14, right: 14 },
     });
 
-    doc.save("finance-reconciliation.pdf");
+    pdfFooters(doc);
+    doc.save(`finance-reconciliation-${new Date().toISOString().split("T")[0]}.pdf`);
   };
 
   const exportExcel = () => {

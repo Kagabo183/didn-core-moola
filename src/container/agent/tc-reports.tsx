@@ -10,6 +10,7 @@ import { useDemoStore, fmtRWF } from "../../store/demoStore";
 import { useAuth } from "../../components/common/contextapi";
 import jsPDF from "jspdf";
 import * as XLSX from "xlsx";
+import { pdfHeader, pdfSummaryBox, pdfSection, pdfTable, pdfFooters } from "../../lib/pdfUtils";
 import { getRowNumber, TABLE_NO_CELL_CLASS, TABLE_NO_HEADER_CLASS } from "../../lib/tableNumbering";
 import { AdminDateRangeBar, filterByAdminRange, getRangeMeta, useAdminDateRange } from "../admin/admin-date-range";
 
@@ -51,29 +52,42 @@ const TCReports: FC = () => {
 
   const exportPDF = () => {
     const doc = new jsPDF();
-    doc.setFontSize(16);
-    doc.text(`Territory Report — ${myTerritory?.name ?? "Territory"}`, 14, 20);
-    doc.setFontSize(10);
-    doc.text(`Coordinator: ${myTerritory?.coordinatorName ?? ""}`, 14, 30);
-    doc.text(`Period: ${rangeMeta.shortLabel}  |  Generated: ${new Date().toLocaleString()}`, 14, 38);
-    doc.text(`Volume: ${fmtRWF(volume)}`, 14, 48);
-    doc.text(`Transactions: ${reportTx.length} total, ${failed.length} failed`, 14, 56);
-    doc.text(`Float Total: ${fmtRWF(floatTotal)}`, 14, 64);
-    doc.text(`Active Agents: ${myAgents.filter(a => a.status === "active").length} / ${myAgents.length}`, 14, 72);
-    let y = 86;
-    doc.setFontSize(12);
-    doc.text("Transactions", 14, y); y += 8;
-    doc.setFontSize(8);
-    reportTx.slice(0, 40).forEach(t => {
-      const sec = state.sectors.find(s => s.id === t.sectorId);
-      doc.text(
-        `${t.id}  ${t.agentName}  ${sec?.name ?? ""}  ${txTypeLabel[t.type] ?? t.type}  ${fmtRWF(t.amount)}  ${t.status}`,
-        14, y
-      );
-      y += 6;
-      if (y > 270) { doc.addPage(); y = 20; }
+    const activeCount = myAgents.filter(a => a.status === "active").length;
+    let y = pdfHeader(doc, `Territory Report — ${myTerritory?.name ?? "Territory"}`, [
+      `Coordinator: ${myTerritory?.coordinatorName ?? "—"}  ·  Period: ${rangeMeta.label}`,
+    ]);
+
+    y = pdfSummaryBox(doc, y, [
+      { label: "Transactions",      value: String(reportTx.length) },
+      { label: "Completed Volume",  value: fmtRWF(volume) },
+      { label: "Failed",            value: String(failed.length) },
+      { label: "Territory Float",   value: fmtRWF(floatTotal) },
+      { label: "Active Agents",     value: `${activeCount} / ${myAgents.length}` },
+      { label: "Sectors",           value: String(mySectors.length) },
+    ], 3);
+
+    y = pdfSection(doc, y, "Transaction Ledger");
+    pdfTable(doc, {
+      startY: y,
+      head: [["#", "Reference", "Agent", "Sector", "Type", "Amount (RWF)", "Status", "Date"]],
+      body: reportTx.slice(0, 300).map((t, i) => [
+        i + 1,
+        t.id,
+        t.agentName,
+        state.sectors.find(s => s.id === t.sectorId)?.name ?? "—",
+        txTypeLabel[t.type] ?? t.type,
+        fmtRWF(t.amount),
+        t.status,
+        new Date(t.date).toLocaleDateString("en", { month: "short", day: "numeric" }),
+      ]),
+      columnStyles: {
+        0: { cellWidth: 8 },
+        5: { halign: "right" },
+      },
     });
-    doc.save(`territory-report-${selectedRange}.pdf`);
+
+    pdfFooters(doc);
+    doc.save(`territory-report-${selectedRange}-${new Date().toISOString().split("T")[0]}.pdf`);
   };
 
   const exportExcel = () => {

@@ -12,6 +12,7 @@ import { useDemoStore, fmtRWF, fmtK } from "../../store/demoStore";
 import { useAuth } from "../../components/common/contextapi";
 import jsPDF from "jspdf";
 import * as XLSX from "xlsx";
+import { pdfHeader, pdfSummaryBox, pdfSection, pdfTable, pdfFooters } from "../../lib/pdfUtils";
 import { getRowNumber, TABLE_NO_CELL_CLASS, TABLE_NO_HEADER_CLASS } from "../../lib/tableNumbering";
 import { AdminDateRangeBar, filterByAdminRange, getRangeMeta, useAdminDateRange } from "../admin/admin-date-range";
 
@@ -97,24 +98,66 @@ const SCDashboard: FC = () => {
   // Export
   const exportPDF = () => {
     const doc = new jsPDF();
-    doc.setFontSize(16); doc.text(`Sector Report — ${mySector?.name}`, 14, 20);
-    doc.setFontSize(10);
-    doc.text(`Sector Champion: ${mySector?.championName}`, 14, 28);
-    doc.text(`Territory: ${myTerritory?.name}`, 14, 36);
-    doc.text(`Generated: ${new Date().toLocaleString()}`, 14, 44);
-    doc.text(`Period: ${rangeMeta.shortLabel}`, 14, 52);
-    doc.text(`Volume: ${fmtRWF(reportTx.filter(t=>t.status==="completed").reduce((s,t)=>s+t.amount,0))}`, 14, 60);
-    doc.text(`Transactions: ${reportTx.length}`, 14, 68);
-    doc.text(`Float Total: ${fmtRWF(floatTot)}`, 14, 76);
-    doc.text(`Active: ${active.length}/${myAgents.length}`, 14, 84);
-    let y = 98;
-    doc.setFontSize(12); doc.text("Agents", 14, y); y += 8;
-    doc.setFontSize(9);
-    filteredAgents.forEach(a=>{
-      doc.text(`${a.name}  |  ${fmtRWF(a.floatBalance)}  |  ${a.status}`, 14, y);
-      y += 7; if(y>270){doc.addPage();y=20;}
+    const completedVol = reportTx.filter(t => t.status === "completed").reduce((s, t) => s + t.amount, 0);
+
+    let y = pdfHeader(doc, `Sector Report — ${mySector?.name ?? "Sector"}`, [
+      `Champion: ${mySector?.championName ?? "—"}  ·  Territory: ${myTerritory?.name ?? "—"}  ·  Period: ${rangeMeta.label}`,
+    ]);
+
+    y = pdfSummaryBox(doc, y, [
+      { label: "Completed Volume",  value: fmtRWF(completedVol) },
+      { label: "Transactions",      value: String(reportTx.length) },
+      { label: "Active Agents",     value: `${active.length} / ${myAgents.length}` },
+      { label: "Sector Float",      value: fmtRWF(floatTot) },
+      { label: "Low Float Agents",  value: String(lowFloat.length) },
+    ], 3);
+
+    y = pdfSection(doc, y, "Agent Float Snapshot");
+    pdfTable(doc, {
+      startY: y,
+      head: [["#", "Agent", "Phone", "Status", "Float (RWF)", "Volume (RWF)", "Transactions", "Last Active"]],
+      body: filteredAgents.map((a, i) => [
+        i + 1,
+        a.name,
+        a.phone,
+        a.status,
+        fmtRWF(a.floatBalance),
+        fmtRWF(a.totalVolume),
+        a.txCount,
+        a.lastActive,
+      ]),
+      columnStyles: {
+        0: { cellWidth: 8 },
+        4: { halign: "right" },
+        5: { halign: "right" },
+        6: { halign: "right" },
+      },
     });
-    doc.save(`sector-report-${selectedRange}.pdf`);
+
+    y = (doc as any).lastAutoTable.finalY + 10;
+    if (y > 250) { doc.addPage(); y = 20; }
+
+    y = pdfSection(doc, y, "Transaction Ledger");
+    pdfTable(doc, {
+      startY: y,
+      head: [["#", "Reference", "Agent", "Type", "Amount (RWF)", "Status", "Date"]],
+      body: reportTx.slice(0, 200).map((t, i) => [
+        i + 1,
+        t.id,
+        t.agentName,
+        txTypeLabel[t.type] ?? t.type,
+        fmtRWF(t.amount),
+        t.status,
+        new Date(t.date).toLocaleDateString("en", { month: "short", day: "numeric" }),
+      ]),
+      columnStyles: {
+        0: { cellWidth: 8 },
+        4: { halign: "right" },
+      },
+    });
+
+    pdfFooters(doc);
+    doc.save(`sector-report-${selectedRange}-${new Date().toISOString().split("T")[0]}.pdf`);
   };
 
   const exportExcel = () => {

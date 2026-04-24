@@ -15,6 +15,7 @@ import { getRowNumber, TABLE_NO_CELL_CLASS, TABLE_NO_HEADER_CLASS } from "../../
 import jsPDF from "jspdf";
 import * as XLSX from "xlsx";
 import { AdminDateRangeBar, filterByAdminRange, getRangeMeta, useAdminDateRange } from "../admin/admin-date-range";
+import { pdfHeader, pdfSummaryBox, pdfTable, pdfFooters } from "../../lib/pdfUtils";
 
 // ─── Labels / colors ─────────────────────────────────────────────────────────
 
@@ -152,68 +153,39 @@ const AgentTransactions: FC = () => {
   // ── Export PDF ───────────────────────────────────────────────────────────
   const exportPDF = () => {
     const doc = new jsPDF();
-    const now = new Date().toLocaleString();
-    const pageWidth = doc.internal.pageSize.getWidth();
+    let y = pdfHeader(doc, "Transaction Report", [
+      `By: ${user?.name ?? "—"}  ·  Role: ${role.replace(/_/g, " ")}  ·  Records: ${filtered.length}`,
+      `Status: ${filterStatus}  |  Type: ${filterType !== "all" ? (TX_TYPE_LABEL[filterType] ?? filterType) : "All Types"}`,
+    ]);
 
-    // Header band
-    doc.setFillColor(99, 102, 241);
-    doc.rect(0, 0, pageWidth, 36, "F");
-    doc.setTextColor(255, 255, 255);
-    doc.setFontSize(16);
-    doc.setFont("helvetica", "bold");
-    doc.text("MoolaCore — Transaction Report", 14, 14);
-    doc.setFontSize(9);
-    doc.setFont("helvetica", "normal");
-    doc.text(`Generated: ${now}  |  By: ${user?.name ?? "—"} (${role.replace(/_/g, " ")})`, 14, 24);
-    doc.text(`Filters: Status=${filterStatus} | Type=${filterType} | Records=${filtered.length}`, 14, 32);
+    y = pdfSummaryBox(doc, y, [
+      { label: "Completed Volume",  value: fmtRWF(completedVol) },
+      { label: "Completed",         value: String(completedCount) },
+      { label: "Pending",           value: String(pendingCount) },
+      { label: "Failed",            value: String(failedCount) },
+    ], 4);
 
-    doc.setTextColor(30, 30, 30);
-    let y = 48;
-
-    // Summary
-    doc.setFillColor(248, 250, 252);
-    doc.rect(14, y - 4, pageWidth - 28, 28, "F");
-    doc.setFontSize(9);
-    doc.setFont("helvetica", "bold");
-    doc.text("Summary", 18, y + 2);
-    doc.setFont("helvetica", "normal");
-    doc.text(`Total Volume (Completed): ${fmtRWF(completedVol)}`, 18, y + 10);
-    doc.text(`Completed: ${completedCount}  |  Pending: ${pendingCount}  |  Failed: ${failedCount}`, 18, y + 18);
-    y += 36;
-
-    // Table header
-    doc.setFillColor(99, 102, 241);
-    doc.setTextColor(255, 255, 255);
-    doc.rect(14, y, pageWidth - 28, 8, "F");
-    doc.setFontSize(8);
-    doc.setFont("helvetica", "bold");
-    doc.text("#",     16,  y + 5.5);
-    doc.text("Ref",   24,  y + 5.5);
-    doc.text("Actor", 60,  y + 5.5);
-    doc.text("Role",  110, y + 5.5);
-    doc.text("Type",  140, y + 5.5);
-    doc.text("Amount",170, y + 5.5);
-    doc.text("Status",195, y + 5.5);
-    y += 10;
-
-    doc.setTextColor(30, 30, 30);
-    doc.setFont("helvetica", "normal");
-    filtered.slice(0, 200).forEach((tx, i) => {
-      if (y > 272) { doc.addPage(); y = 20; }
-      if (i % 2 === 0) {
-        doc.setFillColor(248, 250, 252);
-        doc.rect(14, y - 1, pageWidth - 28, 7, "F");
-      }
-      doc.text(String(i + 1),               16,  y + 4.5);
-      doc.text(tx.id.substring(0, 14),       24,  y + 4.5);
-      doc.text(tx.agentName.substring(0, 22),60,  y + 4.5);
-      doc.text(ACTOR_ROLE[tx.type] ?? "Agent", 110, y + 4.5);
-      doc.text((TX_TYPE_LABEL[tx.type] ?? tx.type).substring(0, 18), 140, y + 4.5);
-      doc.text(fmtRWF(tx.amount),            170, y + 4.5);
-      doc.text(tx.status,                    195, y + 4.5);
-      y += 7;
+    pdfTable(doc, {
+      startY: y,
+      head: [["#", "Reference", "Actor", "Actor Role", "Receiver", "Type", "Amount (RWF)", "Status", "Date"]],
+      body: filtered.slice(0, 500).map((tx, i) => [
+        i + 1,
+        tx.id,
+        tx.agentName,
+        ACTOR_ROLE[tx.type] ?? "Agent",
+        getReceiver(tx),
+        TX_TYPE_LABEL[tx.type] ?? tx.type,
+        fmtRWF(tx.amount),
+        tx.status,
+        new Date(tx.date).toLocaleDateString("en", { month: "short", day: "numeric" }),
+      ]),
+      columnStyles: {
+        0: { cellWidth: 8 },
+        6: { halign: "right" },
+      },
     });
 
+    pdfFooters(doc);
     doc.save(`transactions-report-${new Date().toISOString().split("T")[0]}.pdf`);
   };
 

@@ -4,6 +4,7 @@ import { useDemoStore, fmtRWF } from "../../store/demoStore";
 import { getRowNumber, TABLE_NO_CELL_CLASS, TABLE_NO_HEADER_CLASS } from "../../lib/tableNumbering";
 import jsPDF from "jspdf";
 import * as XLSX from "xlsx";
+import { pdfHeader, pdfSummaryBox, pdfTable, pdfFooters } from "../../lib/pdfUtils";
 import { AdminDateRangeBar, filterByAdminRange, useAdminDateRange } from "./admin-date-range";
 import TablePagination from "../../components/common/table-pagination";
 
@@ -86,19 +87,46 @@ const AdminLoans: FC = () => {
 
   const exportPDF = () => {
     const doc = new jsPDF();
-    doc.setFontSize(16); doc.text("Loan Management Report", 14, 20);
-    doc.setFontSize(10);
-    doc.text(`Generated: ${new Date().toLocaleString()}`, 14, 30);
-    doc.text(`Pending: ${pending.length} | Approved: ${approved.length} | Overdue: ${overdue.length} | Repaid: ${repaid.length}`, 14, 40);
-    doc.text(`Outstanding: ${fmtRWF(outstanding)} | Overdue: ${fmtRWF(overdueAmt)} | Repaid Total: ${fmtRWF(repaidTotal)}`, 14, 50);
-    let y = 64;
-    doc.setFontSize(12); doc.text("Loans", 14, y); y+=8;
-    doc.setFontSize(8);
-    scopedLoans.forEach(l=>{
-      doc.text(`${l.id}  ${l.agentName}  ${fmtRWF(l.amount)}  ${l.status}  Due: ${l.dueDate}`, 14, y); y+=6;
-      if(y>270){doc.addPage();y=20;}
+    let y = pdfHeader(doc, "Loan Management Report", [
+      `Filter: ${filter}  ·  Records: ${scopedLoans.length}`,
+    ]);
+
+    y = pdfSummaryBox(doc, y, [
+      { label: "Pending",         value: String(pending.length) },
+      { label: "Approved / Active", value: String(approved.length) },
+      { label: "Overdue",         value: String(overdue.length) },
+      { label: "Repaid",          value: String(repaid.length) },
+      { label: "Outstanding",     value: fmtRWF(outstanding) },
+      { label: "Repaid Total",    value: fmtRWF(repaidTotal) },
+    ], 3);
+
+    pdfTable(doc, {
+      startY: y,
+      head: [["#", "Loan ID", "Agent", "Agent ID", "Sector", "Amount (RWF)", "Purpose", "Applied", "Due Date", "Status"]],
+      body: scopedLoans.map((l, i) => {
+        const ag  = agents.find(a => a.id === l.agentId);
+        const sec = ag ? sectors.find(s => s.id === ag.sectorId) : null;
+        return [
+          i + 1,
+          l.id,
+          l.agentName,
+          l.agentId,
+          sec?.name ?? "—",
+          fmtRWF(l.amount),
+          l.purpose,
+          l.appliedAt,
+          l.dueDate,
+          l.status,
+        ];
+      }),
+      columnStyles: {
+        0: { cellWidth: 8 },
+        5: { halign: "right" },
+      },
     });
-    doc.save("loan-report.pdf");
+
+    pdfFooters(doc);
+    doc.save(`loan-report-${new Date().toISOString().split("T")[0]}.pdf`);
   };
 
   const exportExcel = () => {

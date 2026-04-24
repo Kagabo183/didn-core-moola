@@ -12,6 +12,7 @@ import { getRowNumber, TABLE_NO_CELL_CLASS, TABLE_NO_HEADER_CLASS } from "../../
 import jsPDF from "jspdf";
 import * as XLSX from "xlsx";
 import { AdminDateRangeBar, filterByAdminRange, getRangeMeta, useAdminDateRange } from "../admin/admin-date-range";
+import { pdfHeader, pdfSummaryBox, pdfTable, pdfFooters } from "../../lib/pdfUtils";
 
 // ─── Score computation ────────────────────────────────────────────────────────
 
@@ -112,45 +113,39 @@ const PerformanceTracking: FC = () => {
   // ── Export PDF ───────────────────────────────────────────────────────────
   const exportPDF = () => {
     const doc = new jsPDF();
-    const pw  = doc.internal.pageSize.getWidth();
+    let y = pdfHeader(doc, "Performance Report", [
+      `By: ${user?.name ?? "—"}  ·  Role: ${role.replace(/_/g, " ")}  ·  Period: ${rangeMeta.label}`,
+    ]);
 
-    doc.setFillColor(99, 102, 241);
-    doc.rect(0, 0, pw, 36, "F");
-    doc.setTextColor(255, 255, 255);
-    doc.setFontSize(15); doc.setFont("helvetica", "bold");
-    doc.text("MoolaCore — Performance Report", 14, 14);
-    doc.setFontSize(9); doc.setFont("helvetica", "normal");
-    doc.text(`By: ${user?.name ?? "—"} (${role.replace(/_/g, " ")})  |  Generated: ${new Date().toLocaleString()}`, 14, 24);
-    doc.text(`Agents Scored: ${ranked.length}  |  Avg Score: ${avgScore}  |  Excellent: ${excellent}  |  At Risk: ${atRisk}`, 14, 32);
+    y = pdfSummaryBox(doc, y, [
+      { label: "Agents Ranked",    value: String(ranked.length) },
+      { label: "Average Score",    value: `${avgScore} / 100` },
+      { label: "Excellent (≥70)",  value: String(excellent) },
+      { label: "At Risk (<25)",    value: String(atRisk) },
+    ], 4);
 
-    doc.setTextColor(30, 30, 30);
-    let y = 48;
-
-    doc.setFillColor(99, 102, 241);
-    doc.setTextColor(255, 255, 255);
-    doc.rect(14, y, pw - 28, 8, "F");
-    doc.setFontSize(8); doc.setFont("helvetica", "bold");
-    doc.text("Rank",  16,  y + 5.5);
-    doc.text("Agent", 30,  y + 5.5);
-    doc.text("Score", 110, y + 5.5);
-    doc.text("Rating",130, y + 5.5);
-    doc.text("Week Vol", 158, y + 5.5);
-    doc.text("Status",   195, y + 5.5);
-    y += 10;
-
-    doc.setTextColor(30, 30, 30); doc.setFont("helvetica", "normal");
-    visible.forEach((a, i) => {
-      if (y > 272) { doc.addPage(); y = 20; }
-      if (i % 2 === 0) { doc.setFillColor(248, 250, 252); doc.rect(14, y - 1, pw - 28, 7, "F"); }
-      doc.text(String(i + 1),            16,  y + 4.5);
-      doc.text(a.name.substring(0, 28),  30,  y + 4.5);
-      doc.text(String(a.score),          110, y + 4.5);
-      doc.text(scoreLabel(a.score),      130, y + 4.5);
-      doc.text(fmtRWF(a.weekVol),        158, y + 4.5);
-      doc.text(a.status,                 195, y + 4.5);
-      y += 7;
+    pdfTable(doc, {
+      startY: y,
+      head: [["Rank", "Agent", "Agent ID", "Sector", "Status", "Score", "Rating", "Period Volume (RWF)", "Float (RWF)"]],
+      body: visible.map((a, i) => [
+        i + 1,
+        a.name,
+        a.id,
+        state.sectors.find(s => s.id === a.sectorId)?.name ?? "—",
+        a.status,
+        a.score,
+        scoreLabel(a.score),
+        fmtRWF(a.weekVol),
+        fmtRWF(a.floatBalance),
+      ]),
+      columnStyles: {
+        0: { cellWidth: 12 },
+        7: { halign: "right" },
+        8: { halign: "right" },
+      },
     });
 
+    pdfFooters(doc);
     doc.save(`performance-${new Date().toISOString().split("T")[0]}.pdf`);
   };
 

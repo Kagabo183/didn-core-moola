@@ -4,6 +4,7 @@ import { useDemoStore, fmtRWF } from "../../store/demoStore";
 import { getRowNumber, TABLE_NO_CELL_CLASS, TABLE_NO_HEADER_CLASS } from "../../lib/tableNumbering";
 import jsPDF from "jspdf";
 import * as XLSX from "xlsx";
+import { pdfHeader, pdfSummaryBox, pdfSection, pdfTable, pdfFooters } from "../../lib/pdfUtils";
 import { AdminDateRangeBar, filterByAdminRange, getRangeMeta, useAdminDateRange } from "./admin-date-range";
 import TablePagination from "../../components/common/table-pagination";
 
@@ -126,23 +127,59 @@ const AdminReports: FC = () => {
 
   const exportPDF = () => {
     const doc = new jsPDF();
-    doc.setFontSize(16); doc.text("DDIN Network — System Report", 14, 20);
-    doc.setFontSize(10);
-    doc.text(`Period: ${rangeMeta.shortLabel} | Territory: ${terFlt === "all" ? "All" : territories.find(t=>t.id===terFlt)?.name}`, 14, 30);
-    doc.text(`Generated: ${new Date().toLocaleString()}`, 14, 38);
-    doc.setFontSize(12); doc.text("Summary", 14, 52);
-    doc.setFontSize(9);
-    doc.text(`Total Volume: ${fmtRWF(volume)}`, 14, 62);
-    doc.text(`Transactions: ${filtered.length} (${completed.length} completed, ${failed.length} failed)`, 14, 70);
-    doc.text(`Success Rate: ${successPct}%`, 14, 78);
-    doc.text(`Network Float: ${fmtRWF(floatTotal)}`, 14, 86);
-    let y = 100; doc.setFontSize(12); doc.text("Top Agents", 14, y); y+=8;
-    doc.setFontSize(8);
-    topAgents.slice(0,20).forEach(a => {
-      doc.text(`${a.id}  ${a.name}  ${fmtRWF(a.vol)}  ${a.count} txns`, 14, y); y+=6;
-      if(y>270){doc.addPage();y=20;}
+    const terName = terFlt === "all" ? "All Territories" : (territories.find(t => t.id === terFlt)?.name ?? terFlt);
+    let y = pdfHeader(doc, "System Report", [
+      `Period: ${rangeMeta.label}  ·  Territory: ${terName}`,
+    ]);
+
+    y = pdfSummaryBox(doc, y, [
+      { label: "Total Volume",    value: fmtRWF(volume) },
+      { label: "Cash In",         value: fmtRWF(cashIn) },
+      { label: "Cash Out",        value: fmtRWF(cashOut) },
+      { label: "Transactions",    value: String(filtered.length) },
+      { label: "Success Rate",    value: `${successPct}%` },
+      { label: "Network Float",   value: fmtRWF(floatTotal) },
+    ], 3);
+
+    y = pdfSection(doc, y, "Top Agents by Volume");
+    pdfTable(doc, {
+      startY: y,
+      head: [["Rank", "Agent ID", "Agent Name", "Sector", "Volume (RWF)", "Transactions", "Status"]],
+      body: topAgents.map((a, i) => {
+        const ag  = agents.find(ag => ag.id === a.id);
+        const sec = ag ? sectors.find(s => s.id === ag.sectorId) : null;
+        return [
+          i + 1,
+          a.id,
+          a.name,
+          sec?.name ?? "—",
+          fmtRWF(a.vol),
+          a.count,
+          ag?.status ?? "—",
+        ];
+      }),
+      columnStyles: { 4: { halign: "right" }, 5: { halign: "right" } },
     });
-    doc.save(`system-report-${selectedRange}.pdf`);
+
+    y = (doc as any).lastAutoTable.finalY + 10;
+    if (y > 250) { doc.addPage(); y = 20; }
+
+    y = pdfSection(doc, y, "Territory Performance");
+    pdfTable(doc, {
+      startY: y,
+      head: [["Territory", "Coordinator", "Agents", "Transactions", "Volume (RWF)"]],
+      body: terStats.map(t => [
+        t.name,
+        t.coordinatorName,
+        t.agents,
+        t.count,
+        fmtRWF(t.vol),
+      ]),
+      columnStyles: { 4: { halign: "right" } },
+    });
+
+    pdfFooters(doc);
+    doc.save(`system-report-${selectedRange}-${new Date().toISOString().split("T")[0]}.pdf`);
   };
 
   const exportExcel = () => {

@@ -17,6 +17,7 @@ import { getRowNumber, TABLE_NO_CELL_CLASS, TABLE_NO_HEADER_CLASS } from "../../
 import jsPDF from "jspdf";
 import * as XLSX from "xlsx";
 import { AdminDateRangeBar, filterByAdminRange, useAdminDateRange } from "./admin-date-range";
+import { pdfHeader, pdfSummaryBox, pdfTable, pdfFooters } from "../../lib/pdfUtils";
 
 // ─── Labels & derivations ─────────────────────────────────────────────────────
 
@@ -183,73 +184,58 @@ const AdminTransactions: FC = () => {
   // ── Export PDF ───────────────────────────────────────────────────────────
   const exportPDF = () => {
     const doc = new jsPDF({ orientation: "landscape" });
-    const pw  = doc.internal.pageSize.getWidth();
-    const now = new Date().toLocaleString();
-
-    // Header band
-    doc.setFillColor(99, 102, 241);
-    doc.rect(0, 0, pw, 38, "F");
-    doc.setTextColor(255, 255, 255);
-    doc.setFontSize(16); doc.setFont("helvetica", "bold");
-    doc.text("MoolaCore — Transaction Ledger", 14, 14);
-    doc.setFontSize(9); doc.setFont("helvetica", "normal");
-    doc.text(`Generated: ${now}  |  By: ${user?.name ?? "—"} (${(user?.role ?? "").replace(/_/g, " ")})`, 14, 24);
     const fltParts: string[] = [];
-    if (filterStatus !== "all")    fltParts.push(`Status: ${filterStatus}`);
-    if (filterType   !== "all")    fltParts.push(`Type: ${TX_LABEL[filterType] ?? filterType}`);
-    if (filterTerritory !== "all") fltParts.push(`Territory: ${state.territories.find(t=>t.id===filterTerritory)?.name}`);
-    if (filterActorRole !== "all") fltParts.push(`Actor Role: ${filterActorRole}`);
+    if (filterStatus    !== "all") fltParts.push(`Status: ${filterStatus}`);
+    if (filterType      !== "all") fltParts.push(`Type: ${TX_LABEL[filterType] ?? filterType}`);
+    if (filterTerritory !== "all") fltParts.push(`Territory: ${state.territories.find(t => t.id === filterTerritory)?.name}`);
+    if (filterActorRole !== "all") fltParts.push(`Role: ${filterActorRole}`);
     if (dateFrom) fltParts.push(`From: ${dateFrom}`);
     if (dateTo)   fltParts.push(`To: ${dateTo}`);
-    doc.text(`Filters: ${fltParts.length ? fltParts.join(" | ") : "None"}  |  Records: ${filtered.length}`, 14, 32);
 
-    doc.setTextColor(30, 30, 30);
-    let y = 48;
+    let y = pdfHeader(doc, "Transaction Ledger", [
+      `By: ${user?.name ?? "—"}  ·  Role: ${(user?.role ?? "").replace(/_/g, " ")}`,
+      `Filters: ${fltParts.length ? fltParts.join("  |  ") : "None"}  ·  Records: ${filtered.length}`,
+    ]);
 
-    // Financial summary box
-    doc.setFillColor(240, 245, 255);
-    doc.rect(14, y - 3, pw - 28, 30, "F");
-    doc.setFontSize(9); doc.setFont("helvetica", "bold");
-    doc.text("Financial Summary", 18, y + 3);
-    doc.setFont("helvetica", "normal");
-    doc.text(`Total Volume (Completed): ${fmtRWF(totalVol)}`, 18, y + 11);
-    doc.text(`Completed: ${completed.length}  |  Failed: ${failed.length}  |  Pending: ${pending.length}  |  Success Rate: ${successRate}%`, 18, y + 19);
-    doc.text(`Network Float Balance: ${fmtRWF(networkFloat)}`, 130, y + 11);
-    doc.text(`Total Records: ${filtered.length}`, 130, y + 19);
-    y += 36;
+    y = pdfSummaryBox(doc, y, [
+      { label: "Total Volume (Completed)", value: fmtRWF(totalVol) },
+      { label: "Completed",               value: String(completed.length) },
+      { label: "Failed",                  value: String(failed.length) },
+      { label: "Pending",                 value: String(pending.length) },
+      { label: "Success Rate",            value: `${successRate}%` },
+      { label: "Network Float",           value: fmtRWF(networkFloat) },
+    ], 3);
 
-    // Table header
-    doc.setFillColor(99, 102, 241);
-    doc.setTextColor(255, 255, 255);
-    doc.rect(14, y, pw - 28, 8, "F");
-    doc.setFontSize(7); doc.setFont("helvetica", "bold");
-    const cols = [
-      [14,   "#"],     [22,  "Reference"],   [55,  "Date"],
-      [90,  "Actor"],  [130, "Actor Role"],  [160, "From"],
-      [195, "To"],     [228, "Type"],        [255, "Amount"],
-      [278, "Status"],
-    ];
-    cols.forEach(([x, label]) => doc.text(String(label), Number(x), y + 5.5));
-    y += 10;
-
-    doc.setTextColor(30, 30, 30); doc.setFont("helvetica", "normal");
-    filtered.slice(0, 500).forEach((tx, i) => {
-      if (y > 188) { doc.addPage(); y = 14; }
-      if (i % 2 === 0) { doc.setFillColor(248, 250, 252); doc.rect(14, y - 1, pw - 28, 7, "F"); }
-      const dateStr = new Date(tx.date).toLocaleDateString("en", { month: "short", day: "numeric", year: "2-digit" });
-      doc.text(String(i + 1),                   14,  y + 4.5);
-      doc.text(tx.id.substring(0, 12),          22,  y + 4.5);
-      doc.text(dateStr,                          55,  y + 4.5);
-      doc.text(tx.agentName.substring(0, 20),   90,  y + 4.5);
-      doc.text(getActorRole(tx),                 130, y + 4.5);
-      doc.text(getFrom(tx).substring(0, 18),    160, y + 4.5);
-      doc.text(getTo(tx).substring(0, 18),      195, y + 4.5);
-      doc.text((TX_LABEL[tx.type] ?? tx.type).substring(0, 14), 228, y + 4.5);
-      doc.text(fmtRWF(tx.amount),               255, y + 4.5);
-      doc.text(tx.status,                        278, y + 4.5);
-      y += 7;
+    pdfTable(doc, {
+      startY: y,
+      head: [["#", "Reference", "Date", "Actor", "Actor Role", "From", "To", "Type", "Amount (RWF)", "Status"]],
+      body: filtered.slice(0, 500).map((tx, i) => [
+        i + 1,
+        tx.id,
+        new Date(tx.date).toLocaleDateString("en", { month: "short", day: "numeric", year: "2-digit" }),
+        tx.agentName,
+        getActorRole(tx),
+        getFrom(tx),
+        getTo(tx),
+        TX_LABEL[tx.type] ?? tx.type,
+        fmtRWF(tx.amount),
+        tx.status,
+      ]),
+      columnStyles: {
+        0: { cellWidth: 8 },
+        1: { cellWidth: 28 },
+        2: { cellWidth: 22 },
+        3: { cellWidth: 34 },
+        4: { cellWidth: 26 },
+        5: { cellWidth: 28 },
+        6: { cellWidth: 28 },
+        7: { cellWidth: 26 },
+        8: { cellWidth: 28, halign: "right" },
+        9: { cellWidth: 20 },
+      },
     });
 
+    pdfFooters(doc);
     doc.save(`transaction-ledger-${new Date().toISOString().split("T")[0]}.pdf`);
   };
 
