@@ -405,7 +405,10 @@ export const DemoProvider = ({ children, myAgentId }: { children: ReactNode; myA
   const persisted = (() => {
     try {
       const raw = localStorage.getItem(STORAGE_KEY);
-      return raw ? (JSON.parse(raw) as DemoState) : null;
+      if (!raw) return null;
+      const parsed = JSON.parse(raw) as Partial<DemoState>;
+      // Merge with INITIAL_STATE so any new fields added later always have a default
+      return { ...INITIAL_STATE, ...parsed } as DemoState;
     } catch {
       return null;
     }
