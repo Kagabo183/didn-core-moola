@@ -45,10 +45,9 @@ const CAPS: Record<UserRole, RoleCaps> = {
 };
 
 const TRUST_ACCOUNT = {
-  name:    "DDIN Trust Account",
-  bank:    "Bank of Kigali",
-  number:  "100-200-300-001",
-  balance: 12_500_000,
+  name:   "DDIN Trust Account",
+  bank:   "Bank of Kigali",
+  number: "100-200-300-001",
 };
 
 // ─── Recipient types for Distribute ──────────────────────────────────────────
@@ -121,7 +120,7 @@ const FloatManagement: FC = () => {
   const caps = CAPS[role] ?? CAPS.agent;
 
   const {
-    state, buyFloat, distributeFloat,
+    state, buyFloat, distributeFloat, topupTrust, deductTrust,
     getAgentsBySector, getAgentsByTerritory,
     getLowFloatAgents,
   } = useDemoStore();
@@ -201,6 +200,7 @@ const FloatManagement: FC = () => {
     setShowTrustConfirm(false);
     setTrustStep("processing");
     setTimeout(() => {
+      topupTrust(parsedTrust);
       setTrustRecorded(parsedTrust);
       setTrustStep("done");
       showToast(`${fmtRWF(parsedTrust)} recorded into trust account`, "success");
@@ -307,7 +307,7 @@ const FloatManagement: FC = () => {
   const isFinanceOrAdmin = role === "finance" || role === "super_admin";
   const distBalance =
     isFinanceOrAdmin
-      ? state.agents.reduce((s, a) => s + a.floatBalance, 0)
+      ? state.trustBalance
       : myBalance;
 
   const distErr = parsedDist > distBalance ? "Exceeds available float" : null;
@@ -335,11 +335,15 @@ const FloatManagement: FC = () => {
 
       if (isFinanceOrAdmin) {
         buyFloat(distForm.recipientId, parsedDist);
+        deductTrust(parsedDist);
       } else {
         distributeFloat(myAgentRecord.id, distForm.recipientId, parsedDist);
       }
+    } else if (isFinanceOrAdmin) {
+      // TC or Champion distribution from Finance/Admin — deduct from trust
+      deductTrust(parsedDist);
     }
-    // TC / Champion distributions: show success (no store entity to update in demo)
+    // TC / Champion distributions by non-finance: show success (no store entity to update in demo)
 
     showToast(`${fmtRWF(parsedDist)} distributed to ${selectedEntry?.name ?? distForm.recipientId}`, "success");
     setDistForm({ recipientId: "", amount: "", pin: "" });
@@ -433,7 +437,7 @@ const FloatManagement: FC = () => {
           {isFinanceOrAdmin ? (
             <div className="bg-gradient-to-br from-emerald-600 to-teal-700 rounded-xl p-5 text-white">
               <p className="text-xs font-semibold text-emerald-50 uppercase tracking-wide">Trust Account</p>
-              <p className="text-3xl font-extrabold mt-1 text-white">{fmtRWF(TRUST_ACCOUNT.balance)}</p>
+              <p className="text-3xl font-extrabold mt-1 text-white">{fmtRWF(state.trustBalance)}</p>
               <p className="text-xs text-emerald-100 mt-1 font-medium">{TRUST_ACCOUNT.bank} · {TRUST_ACCOUNT.number}</p>
             </div>
           ) : (
@@ -633,7 +637,7 @@ const FloatManagement: FC = () => {
                       </div>
                       <div className="flex-1">
                         <p className="text-xs font-semibold text-emerald-700 dark:text-emerald-400 uppercase tracking-wide">{TRUST_ACCOUNT.name}</p>
-                        <p className="text-xl font-extrabold text-emerald-800 dark:text-emerald-300">{fmtRWF(TRUST_ACCOUNT.balance)}</p>
+                        <p className="text-xl font-extrabold text-emerald-800 dark:text-emerald-300">{fmtRWF(state.trustBalance)}</p>
                         <p className="text-xs text-emerald-600 dark:text-emerald-500">{TRUST_ACCOUNT.bank} · {TRUST_ACCOUNT.number}</p>
                       </div>
                     </div>
@@ -747,7 +751,7 @@ const FloatManagement: FC = () => {
                   <div className="flex items-center gap-3 bg-indigo-50 dark:bg-indigo-500/10 border border-indigo-100 dark:border-indigo-500/30 rounded-xl px-4 py-2.5 flex-shrink-0">
                     <i className="bx bx-wallet text-indigo-600 text-lg"></i>
                     <div>
-                      <p className="text-xs text-indigo-600 font-medium">{isFinanceOrAdmin ? "Network Pool" : "Your Balance"}</p>
+                      <p className="text-xs text-indigo-600 font-medium">{isFinanceOrAdmin ? "Trust Account" : "Your Balance"}</p>
                       <p className="text-base font-extrabold text-indigo-800 dark:text-indigo-300">{fmtRWF(distBalance)}</p>
                     </div>
                     {caps.canTrust && (

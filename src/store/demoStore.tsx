@@ -66,10 +66,11 @@ export interface DemoTransaction {
 }
 
 export interface DemoState {
-  territories: DemoTerritory[];
-  sectors: DemoSector[];
-  agents: DemoAgent[];
+  territories:  DemoTerritory[];
+  sectors:      DemoSector[];
+  agents:       DemoAgent[];
   transactions: DemoTransaction[];
+  trustBalance: number;
 }
 
 // ─── Actions ─────────────────────────────────────────────────────────────────
@@ -84,12 +85,11 @@ export interface NewAgentPayload {
 type Action =
   | { type: "BUY_FLOAT"; agentId: string; amount: number }
   | { type: "DISTRIBUTE_FLOAT"; fromId: string; toId: string; amount: number }
-  | {
-      type: "ADD_TRANSACTION";
-      tx: Omit<DemoTransaction, "id">;
-    }
+  | { type: "ADD_TRANSACTION"; tx: Omit<DemoTransaction, "id"> }
   | { type: "UPDATE_AGENT_STATUS"; agentId: string; status: AgentStatus }
   | { type: "ADD_AGENT"; payload: NewAgentPayload }
+  | { type: "TRUST_TOPUP"; amount: number }
+  | { type: "TRUST_DEDUCT"; amount: number }
   | { type: "RESET" };
 
 // ─── Initial Data ─────────────────────────────────────────────────────────────
@@ -257,6 +257,7 @@ const INITIAL_STATE: DemoState = {
   sectors:      SECTORS,
   agents:       AGENTS,
   transactions: generateTransactions(),
+  trustBalance: 12_500_000,
 };
 
 // ─── Reducer ─────────────────────────────────────────────────────────────────
@@ -351,6 +352,12 @@ function reducer(state: DemoState, action: Action): DemoState {
       return { ...state, agents: [...state.agents, newAgent] };
     }
 
+    case "TRUST_TOPUP":
+      return { ...state, trustBalance: state.trustBalance + action.amount };
+
+    case "TRUST_DEDUCT":
+      return { ...state, trustBalance: Math.max(0, state.trustBalance - action.amount) };
+
     case "RESET":
       return INITIAL_STATE;
 
@@ -367,6 +374,8 @@ interface DemoContextType {
   distributeFloat:    (fromId: string, toId: string, amount: number) => void;
   updateAgentStatus:  (agentId: string, status: AgentStatus) => void;
   addAgent:           (payload: NewAgentPayload) => void;
+  topupTrust:         (amount: number) => void;
+  deductTrust:        (amount: number) => void;
   // Selectors
   getAgentsByTerritory: (territoryId: string) => DemoAgent[];
   getAgentsBySector:    (sectorId: string)    => DemoAgent[];
@@ -408,10 +417,12 @@ export const DemoProvider = ({ children, myAgentId }: { children: ReactNode; myA
     try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch { /* ignore quota errors */ }
   }, [state]);
 
-  const buyFloat        = useCallback((agentId: string, amount: number)  => dispatch({ type: "BUY_FLOAT",          agentId, amount }),           []);
-  const distributeFloat = useCallback((from: string, to: string, amt: number) => dispatch({ type: "DISTRIBUTE_FLOAT", fromId: from, toId: to, amount: amt }), []);
+  const buyFloat          = useCallback((agentId: string, amount: number)  => dispatch({ type: "BUY_FLOAT",          agentId, amount }),           []);
+  const distributeFloat   = useCallback((from: string, to: string, amt: number) => dispatch({ type: "DISTRIBUTE_FLOAT", fromId: from, toId: to, amount: amt }), []);
   const updateAgentStatus = useCallback((agentId: string, status: AgentStatus) => dispatch({ type: "UPDATE_AGENT_STATUS", agentId, status }), []);
-  const addAgent        = useCallback((payload: NewAgentPayload)          => dispatch({ type: "ADD_AGENT", payload }),                          []);
+  const addAgent          = useCallback((payload: NewAgentPayload)          => dispatch({ type: "ADD_AGENT", payload }),                          []);
+  const topupTrust        = useCallback((amount: number) => dispatch({ type: "TRUST_TOPUP",  amount }), []);
+  const deductTrust       = useCallback((amount: number) => dispatch({ type: "TRUST_DEDUCT", amount }), []);
 
   // ── Selectors ────────────────────────────────────────────────────────────
 
@@ -464,7 +475,7 @@ export const DemoProvider = ({ children, myAgentId }: { children: ReactNode; myA
   return (
     <DemoContext.Provider value={{
       state,
-      buyFloat, distributeFloat, updateAgentStatus, addAgent,
+      buyFloat, distributeFloat, updateAgentStatus, addAgent, topupTrust, deductTrust,
       getAgentsByTerritory, getAgentsBySector, getSectorsByTerritory,
       getTxByAgent, getTxByTerritory, getTxBySector,
       getNetworkFloatTotal, getTerritoryFloatTotal, getSectorFloatTotal,
