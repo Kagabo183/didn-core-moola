@@ -4,12 +4,14 @@
  * Accessible by: ANM, TC, SC, Super Admin.
  */
 import { FC, Fragment, useMemo, useState } from "react";
+import TablePagination from "../../components/common/table-pagination";
 import Pageheader from "../../components/common/page-header/pageheader";
 import { useAuth } from "../../components/common/contextapi";
 import { useDemoStore, fmtRWF, fmtK, DemoAgent } from "../../store/demoStore";
 import { getRowNumber, TABLE_NO_CELL_CLASS, TABLE_NO_HEADER_CLASS } from "../../lib/tableNumbering";
 import jsPDF from "jspdf";
 import * as XLSX from "xlsx";
+import { AdminDateRangeBar, filterByAdminRange, getRangeMeta, useAdminDateRange } from "../admin/admin-date-range";
 
 // ─── Score computation ────────────────────────────────────────────────────────
 
@@ -37,11 +39,12 @@ const MEDALS: Record<number, string> = { 1: "🥇", 2: "🥈", 3: "🥉" };
 const PerformanceTracking: FC = () => {
   const { user } = useAuth();
   const role = user?.role ?? "agent_network_manager";
+  const { selectedRange } = useAdminDateRange();
+  const rangeMeta = getRangeMeta(selectedRange);
 
   const {
     state,
     getAgentsBySector, getAgentsByTerritory,
-    getWeekTx,
   } = useDemoStore();
 
   const [search, setSearch] = useState("");
@@ -54,8 +57,11 @@ const PerformanceTracking: FC = () => {
     return state.agents;
   }, [role, user, state.agents, getAgentsBySector, getAgentsByTerritory]);
 
-  // ── Week transactions for scoring ───────────────────────────────────────
-  const weekTx = getWeekTx();
+  // ── Shared-range transactions for scoring ───────────────────────────────
+  const weekTx = useMemo(
+    () => filterByAdminRange(state.transactions, selectedRange, (transaction) => transaction.date),
+    [selectedRange, state.transactions],
+  );
 
   // ── Per-agent week volume ────────────────────────────────────────────────
   const agentWeekVol = useMemo(() => {
@@ -69,9 +75,9 @@ const PerformanceTracking: FC = () => {
   // ── Per-agent tx count (total) ───────────────────────────────────────────
   const agentTxCount = useMemo(() => {
     const map: Record<string, number> = {};
-    state.transactions.forEach(t => { map[t.agentId] = (map[t.agentId] ?? 0) + 1; });
+    weekTx.forEach(t => { map[t.agentId] = (map[t.agentId] ?? 0) + 1; });
     return map;
-  }, [state.transactions]);
+  }, [weekTx]);
 
   const networkMaxVol = Math.max(...scopedAgents.map(a => agentWeekVol[a.id] ?? 0), 1);
 
@@ -92,7 +98,11 @@ const PerformanceTracking: FC = () => {
     (statusFlt === "all" || a.status === statusFlt) &&
     (!search || a.name.toLowerCase().includes(search.toLowerCase()) || a.id.toLowerCase().includes(search.toLowerCase()))
   );
-
+  const RANK_PAGE_SIZE  = 20;
+  const [rankPage, setRankPage] = useState(1);
+  const rankTotalPages  = Math.max(1, Math.ceil(visible.length / RANK_PAGE_SIZE));
+  const safeRankPage    = Math.min(rankPage, rankTotalPages);
+  const pagedRanked     = visible.slice((safeRankPage - 1) * RANK_PAGE_SIZE, safeRankPage * RANK_PAGE_SIZE);
   // ── Summary stats ────────────────────────────────────────────────────────
   const avgScore    = ranked.length ? Math.round(ranked.reduce((s, a) => s + a.score, 0) / ranked.length) : 0;
   const excellent   = ranked.filter(a => a.score >= 70).length;
@@ -171,11 +181,12 @@ const PerformanceTracking: FC = () => {
       <Pageheader currentpage="Performance Tracking" activepage="Network" mainpage="Performance" />
 
       <div className="space-y-5">
+        <AdminDateRangeBar description="Rank and score agent performance within the shared selected date range." />
 
         {/* KPI Strip */}
         <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
           {[
-            { label: "Agents Scored",   value: String(ranked.length),  icon: "bx bx-group",         bg: "bg-indigo-50 dark:bg-indigo-500/10",  color: "text-indigo-700" },
+            { label: `${rangeMeta.shortLabel} Agents`, value: String(ranked.length), icon: "bx bx-group", bg: "bg-indigo-50 dark:bg-indigo-500/10", color: "text-indigo-700" },
             { label: "Avg Score",       value: `${avgScore}/100`,       icon: "bx bx-star",           bg: "bg-blue-50 dark:bg-blue-500/10",     color: "text-blue-700"   },
             { label: "Excellent (≥70)", value: String(excellent),       icon: "bx bx-check-shield",   bg: "bg-green-50 dark:bg-green-500/10",   color: "text-green-700"  },
             { label: "At Risk (<25)",   value: String(atRisk),          icon: "bx bx-error-circle",   bg: "bg-red-50 dark:bg-red-500/10",       color: "text-red-700"    },
@@ -222,7 +233,7 @@ const PerformanceTracking: FC = () => {
         {/* Week Volume Summary */}
         <div className="bg-gradient-to-r from-indigo-600 to-purple-700 rounded-xl p-5 text-white flex items-center justify-between">
           <div>
-            <p className="text-xs font-semibold text-white/70 uppercase tracking-wide">Network Week Volume</p>
+            <p className="text-xs font-semibold text-white/70 uppercase tracking-wide">{rangeMeta.shortLabel} Volume</p>
             <p className="text-3xl font-extrabold mt-0.5">{fmtRWF(totalWeekVol)}</p>
           </div>
           <div className="text-right">
@@ -253,12 +264,12 @@ const PerformanceTracking: FC = () => {
                 </tr>
               </thead>
               <tbody className="divide-y divide-gray-50 dark:divide-defaultborder/5">
-                {visible.map((a, i) => {
+                {pagedRanked.map((a, i) => {
                   const sec = state.sectors.find(s => s.id === a.sectorId);
                   return (
                     <tr key={a.id} className={`hover:bg-gray-50 dark:hover:bg-bodybg transition-colors ${i < 3 ? "bg-amber-50/30 dark:bg-amber-500/5" : ""}`}>
                       <td className={TABLE_NO_CELL_CLASS}>
-                        <span className="text-base">{MEDALS[i + 1] ?? String(i + 1)}</span>
+                        <span className="text-base">{MEDALS[safeRankPage === 1 ? i + 1 : (safeRankPage - 1) * RANK_PAGE_SIZE + i + 1] ?? String((safeRankPage - 1) * RANK_PAGE_SIZE + i + 1)}</span>
                       </td>
                       <td className="px-4 py-3">
                         <p className="font-medium text-gray-800 dark:text-white">{a.name}</p>
@@ -293,6 +304,14 @@ const PerformanceTracking: FC = () => {
               </tbody>
             </table>
           </div>
+          <TablePagination
+            page={safeRankPage}
+            totalPages={rankTotalPages}
+            totalItems={visible.length}
+            pageSize={RANK_PAGE_SIZE}
+            onChange={setRankPage}
+            itemLabel="agents"
+          />
         </div>
 
         {/* At-risk panel */}

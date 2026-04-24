@@ -16,6 +16,7 @@ import { useDemoStore, fmtRWF, fmtK, DemoTransaction } from "../../store/demoSto
 import { getRowNumber, TABLE_NO_CELL_CLASS, TABLE_NO_HEADER_CLASS } from "../../lib/tableNumbering";
 import jsPDF from "jspdf";
 import * as XLSX from "xlsx";
+import { AdminDateRangeBar, filterByAdminRange, useAdminDateRange } from "./admin-date-range";
 
 // ─── Labels & derivations ─────────────────────────────────────────────────────
 
@@ -113,6 +114,7 @@ const PAGE_SIZE = 25;
 const AdminTransactions: FC = () => {
   const { user } = useAuth();
   const { state } = useDemoStore();
+  const { selectedRange } = useAdminDateRange();
 
   // ── Filters ─────────────────────────────────────────────────────────────
   const [search,          setSearch]          = useState("");
@@ -125,11 +127,15 @@ const AdminTransactions: FC = () => {
   const [amtMin,          setAmtMin]          = useState("");
   const [amtMax,          setAmtMax]          = useState("");
   const [page,            setPage]            = useState(1);
+  const rangeTransactions = useMemo(
+    () => filterByAdminRange(state.transactions, selectedRange, (transaction) => transaction.date),
+    [selectedRange, state.transactions],
+  );
 
   // ── Apply all filters ────────────────────────────────────────────────────
   const filtered = useMemo(() => {
     setPage(1);
-    return state.transactions.filter(t => {
+    return rangeTransactions.filter(t => {
       if (filterStatus    !== "all" && t.status      !== filterStatus)    return false;
       if (filterType      !== "all" && t.type        !== filterType)      return false;
       if (filterTerritory !== "all" && t.territoryId !== filterTerritory) return false;
@@ -149,7 +155,7 @@ const AdminTransactions: FC = () => {
       return true;
     });
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [state.transactions, filterStatus, filterType, filterTerritory, filterActorRole, dateFrom, dateTo, amtMin, amtMax, search]);
+  }, [rangeTransactions, filterStatus, filterType, filterTerritory, filterActorRole, dateFrom, dateTo, amtMin, amtMax, search]);
 
   // ── Pagination ───────────────────────────────────────────────────────────
   const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
@@ -290,6 +296,7 @@ const AdminTransactions: FC = () => {
       <Pageheader currentpage="Transaction Ledger" activepage="Finance" mainpage="Transactions" />
 
       <div className="space-y-5">
+        <AdminDateRangeBar description="Use the same admin range here before applying transaction-specific filters." />
 
         {/* ── KPI Summary Strip ───────────────────────────────────────────── */}
         <div className="grid grid-cols-2 md:grid-cols-5 gap-4">

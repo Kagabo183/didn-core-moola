@@ -14,6 +14,7 @@ import { useDemoStore, fmtRWF, DemoTransaction } from "../../store/demoStore";
 import { getRowNumber, TABLE_NO_CELL_CLASS, TABLE_NO_HEADER_CLASS } from "../../lib/tableNumbering";
 import jsPDF from "jspdf";
 import * as XLSX from "xlsx";
+import { AdminDateRangeBar, filterByAdminRange, getRangeMeta, useAdminDateRange } from "../admin/admin-date-range";
 
 // ─── Labels / colors ─────────────────────────────────────────────────────────
 
@@ -84,6 +85,8 @@ const AgentTransactions: FC = () => {
   const { user } = useAuth();
   const role = user?.role ?? "agent";
   const { state } = useDemoStore();
+  const { selectedRange } = useAdminDateRange();
+  const rangeMeta = getRangeMeta(selectedRange);
 
   const isWide = role === "finance" || role === "super_admin" || role === "agent_network_manager";
 
@@ -112,10 +115,15 @@ const AgentTransactions: FC = () => {
     return pool;
   }, [state.transactions, role, user, state.agents, state.sectors, state.territories]);
 
+  const rangeBaseTx = useMemo(
+    () => filterByAdminRange(baseTx, selectedRange, (transaction) => transaction.date),
+    [baseTx, selectedRange],
+  );
+
   // ── Apply filters ────────────────────────────────────────────────────────
   const filtered = useMemo(() => {
     setPage(1);
-    return baseTx.filter(t => {
+    return rangeBaseTx.filter(t => {
       if (filterStatus !== "all" && t.status !== filterStatus) return false;
       if (filterType   !== "all" && t.type   !== filterType)   return false;
       if (filterTerritory !== "all" && t.territoryId !== filterTerritory) return false;
@@ -129,7 +137,7 @@ const AgentTransactions: FC = () => {
       return true;
     });
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [baseTx, filterStatus, filterType, filterTerritory, dateFrom, dateTo, amtMin, amtMax, search]);
+  }, [rangeBaseTx, filterStatus, filterType, filterTerritory, dateFrom, dateTo, amtMin, amtMax, search]);
 
   // ── Pagination ───────────────────────────────────────────────────────────
   const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
@@ -255,10 +263,11 @@ const AgentTransactions: FC = () => {
       <Pageheader currentpage="Transactions" activepage="Finance" mainpage="Transactions" />
 
       <div className="space-y-5">
+        <AdminDateRangeBar description="Filter all transaction analytics and rows using the shared selected date range." />
 
         {/* KPI Strip */}
         <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-          <KPI label="Total Transactions" value={String(filtered.length)}  icon="bx bx-receipt"      color="text-indigo-700" bg="bg-indigo-50 dark:bg-indigo-500/10" />
+          <KPI label={`${rangeMeta.shortLabel} Transactions`} value={String(filtered.length)}  icon="bx bx-receipt"      color="text-indigo-700" bg="bg-indigo-50 dark:bg-indigo-500/10" />
           <KPI label="Completed Volume"   value={fmtRWF(completedVol)}      icon="bx bx-transfer-alt" color="text-green-700"  bg="bg-green-50 dark:bg-green-500/10"  />
           <KPI label="Pending"            value={String(pendingCount)}       icon="bx bx-time"         color="text-amber-700"  bg="bg-amber-50 dark:bg-amber-500/10"  />
           <KPI label="Failed"             value={String(failedCount)}        icon="bx bx-x-circle"     color="text-red-700"    bg="bg-red-50 dark:bg-red-500/10"      />

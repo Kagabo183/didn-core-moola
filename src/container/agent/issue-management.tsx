@@ -10,6 +10,8 @@
 import { FC, Fragment, useState } from "react";
 import Pageheader from "../../components/common/page-header/pageheader";
 import { getRowNumber, TABLE_NO_CELL_CLASS, TABLE_NO_HEADER_CLASS } from "../../lib/tableNumbering";
+import TablePagination from "../../components/common/table-pagination";
+import { AdminDateRangeBar, filterByAdminRange, useAdminDateRange } from "../../container/admin/admin-date-range";
 
 type IssueSeverity = "critical" | "high" | "medium" | "low";
 type IssueStatus   = "detected" | "assigned" | "investigating" | "resolved";
@@ -23,6 +25,7 @@ interface Issue {
   severity:    IssueSeverity;
   auto:        boolean;
   created:     string;
+  date:        string;   // ISO date for range filtering
   slaHours:    number;
   elapsed:     number;
   status:      IssueStatus;
@@ -30,13 +33,16 @@ interface Issue {
   description: string;
 }
 
+const _today = new Date();
+const _daysAgo = (n: number) => new Date(_today.getTime() - n * 86_400_000).toISOString();
+
 const DEMO_ISSUES: Issue[] = [
-  { id:"ISS-001", agent:"AGT-0031", agentName:"Claude Ntaganda",   type:"no-transactions",    severity:"critical", auto:true,  created:"Today 06:00",   slaHours:4,  elapsed:4,  status:"detected",      description:"No transactions recorded in last 48 hours. Float balance is zero."          },
-  { id:"ISS-004", agent:"AGT-0005", agentName:"Eric Ndayishimiye", type:"suspicious-activity", severity:"critical", auto:false, created:"Today 08:30",   slaHours:2,  elapsed:2,  status:"investigating",  assignedTo:"Risk Team",  description:"Multiple failed large-amount transactions from same IP."                  },
-  { id:"ISS-002", agent:"AGT-0087", agentName:"Amina Ndahayo",     type:"low-float",           severity:"high",     auto:true,  created:"Today 07:15",   slaHours:8,  elapsed:3,  status:"assigned",       assignedTo:"Ops Team A", description:"Float balance dropped below RWF 1,000 threshold."                        },
-  { id:"ISS-003", agent:"AGT-0006", agentName:"Diane Mukamana",    type:"kyc-expiry",          severity:"high",     auto:true,  created:"Yesterday",     slaHours:24, elapsed:26, status:"assigned",       assignedTo:"KYC Team",   description:"National ID on file expired 3 days ago. Account at risk of suspension." },
-  { id:"ISS-005", agent:"AGT-0041", agentName:"Jean Bosco",        type:"failed-txn",          severity:"medium",   auto:true,  created:"2 days ago",    slaHours:48, elapsed:12, status:"resolved",       assignedTo:"Ops Team B", description:"High ratio of failed transactions (3/5 failed in 1 hour)."              },
-  { id:"ISS-006", agent:"AGT-0019", agentName:"Solange Ingabire",  type:"compliance",          severity:"low",      auto:false, created:"3 days ago",    slaHours:72, elapsed:18, status:"resolved",       assignedTo:"Compliance", description:"Missing monthly report submission."                                      },
+  { id:"ISS-001", agent:"AGT-0031", agentName:"Claude Ntaganda",   type:"no-transactions",    severity:"critical", auto:true,  created:"Today 06:00",   date:_daysAgo(0),  slaHours:4,  elapsed:4,  status:"detected",      description:"No transactions recorded in last 48 hours. Float balance is zero."          },
+  { id:"ISS-004", agent:"AGT-0005", agentName:"Eric Ndayishimiye", type:"suspicious-activity", severity:"critical", auto:false, created:"Today 08:30",   date:_daysAgo(0),  slaHours:2,  elapsed:2,  status:"investigating",  assignedTo:"Risk Team",  description:"Multiple failed large-amount transactions from same IP."                  },
+  { id:"ISS-002", agent:"AGT-0087", agentName:"Amina Ndahayo",     type:"low-float",           severity:"high",     auto:true,  created:"Today 07:15",   date:_daysAgo(0),  slaHours:8,  elapsed:3,  status:"assigned",       assignedTo:"Ops Team A", description:"Float balance dropped below RWF 1,000 threshold."                        },
+  { id:"ISS-003", agent:"AGT-0006", agentName:"Diane Mukamana",    type:"kyc-expiry",          severity:"high",     auto:true,  created:"Yesterday",     date:_daysAgo(1),  slaHours:24, elapsed:26, status:"assigned",       assignedTo:"KYC Team",   description:"National ID on file expired 3 days ago. Account at risk of suspension." },
+  { id:"ISS-005", agent:"AGT-0041", agentName:"Jean Bosco",        type:"failed-txn",          severity:"medium",   auto:true,  created:"2 days ago",    date:_daysAgo(2),  slaHours:48, elapsed:12, status:"resolved",       assignedTo:"Ops Team B", description:"High ratio of failed transactions (3/5 failed in 1 hour)."              },
+  { id:"ISS-006", agent:"AGT-0019", agentName:"Solange Ingabire",  type:"compliance",          severity:"low",      auto:false, created:"3 days ago",    date:_daysAgo(3),  slaHours:72, elapsed:18, status:"resolved",       assignedTo:"Compliance", description:"Missing monthly report submission."                                      },
 ];
 
 const SEVERITY_CONFIG: Record<IssueSeverity, { gradient: string; badge: string; dot: string; border: string }> = {
@@ -61,13 +67,19 @@ const ISSUE_TYPE_LABELS: Record<IssueType, string> = {
 
 const SEV_ORDER: IssueSeverity[] = ["critical", "high", "medium", "low"];
 
+const ISSUE_PAGE_SIZE = 20;
+
 const IssueManagement: FC = () => {
+  const { selectedRange } = useAdminDateRange();
   const [search,       setSearch]       = useState("");
   const [selected,     setSelected]     = useState<Issue | null>(null);
   const [collapsed,    setCollapsed]    = useState<Set<IssueSeverity>>(new Set());
   const [statusFilter, setStatusFilter] = useState<IssueStatus | "all">("all");
+  const [issuePage,    setIssuePage]    = useState(1);
 
-  const filteredIssues = DEMO_ISSUES.filter(i => {
+  const rangeFiltered  = filterByAdminRange(DEMO_ISSUES, selectedRange, i => i.date);
+
+  const filteredIssues = rangeFiltered.filter(i => {
     const matchStatus = statusFilter === "all" || i.status === statusFilter;
     const matchSearch = search === "" ||
       i.id.toLowerCase().includes(search.toLowerCase()) ||
@@ -77,6 +89,10 @@ const IssueManagement: FC = () => {
   });
 
   const isSLABreached = (i: Issue) => i.elapsed >= i.slaHours && i.status !== "resolved";
+
+  const issueTotalPages = Math.max(1, Math.ceil(filteredIssues.length / ISSUE_PAGE_SIZE));
+  const safePage        = Math.min(issuePage, issueTotalPages);
+  const pagedIssues     = filteredIssues.slice((safePage - 1) * ISSUE_PAGE_SIZE, safePage * ISSUE_PAGE_SIZE);
 
   const toggleCollapse = (sev: IssueSeverity) => {
     setCollapsed(prev => {
@@ -97,6 +113,9 @@ const IssueManagement: FC = () => {
       <Pageheader currentpage="Issue Management" activepage="Agent Network" mainpage="Issue Management" />
 
       <div className="space-y-5">
+
+        {/* ── Date Range Filter ── */}
+        <AdminDateRangeBar description="Filter issues by date range across the agent network." />
 
         {/* ── Severity KPI cards ── */}
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-5">
@@ -282,7 +301,7 @@ const IssueManagement: FC = () => {
 
           {/* Grouped by severity */}
           {SEV_ORDER.map(sev => {
-            const group = filteredIssues.filter(i => i.severity === sev);
+            const group = pagedIssues.filter(i => i.severity === sev);
             if (group.length === 0) return null;
             const isOpen = !collapsed.has(sev);
             return (
@@ -332,7 +351,7 @@ const IssueManagement: FC = () => {
                             }`}
                             onClick={() => setSelected(issue)}
                           >
-                            <td className={TABLE_NO_CELL_CLASS}>{getRowNumber(filteredIssues.findIndex(i => i.id === issue.id), 1, filteredIssues.length || 1)}</td>
+                            <td className={TABLE_NO_CELL_CLASS}>{getRowNumber(pagedIssues.findIndex(i => i.id === issue.id), safePage, ISSUE_PAGE_SIZE)}</td>
                             <td className="px-4 py-3 text-xs font-mono text-gray-500 whitespace-nowrap w-20">{issue.id}</td>
                             <td className="px-4 py-3 whitespace-nowrap">
                               <p className="text-xs font-semibold text-gray-800 dark:text-zinc-200">{issue.agentName}</p>
@@ -386,6 +405,14 @@ const IssueManagement: FC = () => {
           <div className="px-5 py-2 border-t border-gray-100 dark:border-zinc-700 text-xs text-gray-400">
             {filteredIssues.length} issues shown · GET /api/v1/agent/issues
           </div>
+          <TablePagination
+            page={safePage}
+            totalPages={issueTotalPages}
+            totalItems={filteredIssues.length}
+            pageSize={ISSUE_PAGE_SIZE}
+            onChange={setIssuePage}
+            itemLabel="issues"
+          />
         </div>
       </div>
     </Fragment>

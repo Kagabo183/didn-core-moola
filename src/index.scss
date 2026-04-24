@@ -281,4 +281,66 @@ button:not(:disabled) {
   animation: pulse-ring 2s infinite;
 }
 
+/* Global readability fixes across pages */
+:root {
+  --mc-text-strong: #0f172a;
+  --mc-text-default: #1f2937;
+  --mc-text-muted: #64748b;
+  --mc-surface: #ffffff;
+  --mc-border: #e2e8f0;
+}
+
+.dark {
+  --mc-text-strong: #f8fafc;
+  --mc-text-default: #e2e8f0;
+  --mc-text-muted: #cbd5e1;
+  --mc-surface: #111827;
+  --mc-border: rgba(148, 163, 184, 0.25);
+}
+
+.main-content,
+.page,
+.content,
+.app-content {
+  color: var(--mc-text-default);
+}
+
+.main-content h1,
+.main-content h2,
+.main-content h3,
+.main-content h4,
+.main-content h5,
+.main-content h6 {
+  color: var(--mc-text-strong);
+}
+
+.main-content .form-text,
+.main-content .hint,
+.main-content .subtitle {
+  color: var(--mc-text-muted) !important;
+}
+
+.main-content .box,
+.main-content .card,
+.main-content .ti-card {
+  border-color: var(--mc-border);
+}
+
+.dark .main-content .card,
+.dark .main-content .ti-card {
+  background-color: var(--mc-surface) !important;
+}
+
+.main-content table thead th {
+  color: var(--mc-text-muted) !important;
+}
+
+.main-content table tbody td {
+  color: var(--mc-text-default);
+}
+
+.dark .main-content table tbody td {
+  color: var(--mc-text-default);
+}
+
 

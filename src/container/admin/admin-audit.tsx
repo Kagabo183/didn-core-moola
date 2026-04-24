@@ -2,6 +2,8 @@ import { FC, Fragment, useState, useMemo } from "react";
 import Pageheader from "../../components/common/page-header/pageheader";
 import { getRowNumber, TABLE_NO_CELL_CLASS, TABLE_NO_HEADER_CLASS } from "../../lib/tableNumbering";
 import * as XLSX from "xlsx";
+import { AdminDateRangeBar, filterByAdminRange, useAdminDateRange } from "./admin-date-range";
+import TablePagination from "../../components/common/table-pagination";
 
 interface AuditEntry {
   id:        string;
@@ -55,14 +57,22 @@ const SEVERITY_DOT: Record<string, string> = {
   critical: "bg-red-500",
 };
 
+const PAGE_SIZE = 12;
+
 const AdminAudit: FC = () => {
+  const { selectedRange } = useAdminDateRange();
   const [catFilter,   setCatFilter]   = useState("all");
   const [sevFilter,   setSevFilter]   = useState("all");
   const [actorFilter, setActorFilter] = useState("");
   const [search,      setSearch]      = useState("");
+  const [page,        setPage]        = useState(1);
 
+  const scopedAuditLog = useMemo(
+    () => filterByAdminRange(AUDIT_LOG, selectedRange, (entry) => entry.timestamp),
+    [selectedRange],
+  );
   const visible = useMemo(() =>
-    AUDIT_LOG.filter(e =>
+    scopedAuditLog.filter(e =>
       (catFilter   === "all" || e.category  === catFilter) &&
       (sevFilter   === "all" || e.severity  === sevFilter) &&
       (!actorFilter || e.actor === actorFilter) &&
@@ -70,17 +80,19 @@ const AdminAudit: FC = () => {
        e.target.toLowerCase().includes(search.toLowerCase()) ||
        e.id.toLowerCase().includes(search.toLowerCase())),
     )
-  , [catFilter, sevFilter, actorFilter, search]);
+  , [scopedAuditLog, catFilter, sevFilter, actorFilter, search]);
+  const totalPages = Math.max(1, Math.ceil(visible.length / PAGE_SIZE));
+  const paged = visible.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
 
-  const actors = [...new Set(AUDIT_LOG.map(e => e.actor))];
+  const actors = [...new Set(scopedAuditLog.map(e => e.actor))];
 
-  const criticals = AUDIT_LOG.filter(e=>e.severity==="critical").length;
-  const warns     = AUDIT_LOG.filter(e=>e.severity==="warn").length;
+  const criticals = scopedAuditLog.filter(e=>e.severity==="critical").length;
+  const warns     = scopedAuditLog.filter(e=>e.severity==="warn").length;
   const byCategory = useMemo(()=>{
     const m: Record<string,number> = {};
-    AUDIT_LOG.forEach(e=>{ m[e.category]=(m[e.category]||0)+1; });
+    scopedAuditLog.forEach(e=>{ m[e.category]=(m[e.category]||0)+1; });
     return Object.entries(m).sort((a,b)=>b[1]-a[1]);
-  },[]);
+  },[scopedAuditLog]);
 
   const exportExcel = () => {
     const rows = visible.map(e=>({
@@ -98,14 +110,15 @@ const AdminAudit: FC = () => {
       <Pageheader currentpage="Audit Log" activepage="Risk & Compliance" mainpage="Audit Log" />
 
       <div className="space-y-5">
+        <AdminDateRangeBar description="Review audit activity in the same shared range used across admin pages." />
 
         {/* Summary strip */}
         <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
           {[
-            { label:"Total Events",   value:AUDIT_LOG.length, ic:"bx bx-file-find",  bg:"bg-blue-50 dark:bg-blue-500/10",     c:"text-blue-600"   },
+            { label:"Total Events",   value:scopedAuditLog.length, ic:"bx bx-file-find",  bg:"bg-blue-50 dark:bg-blue-500/10",     c:"text-blue-600"   },
             { label:"Critical",       value:criticals,         ic:"bx bx-error-circle",bg:"bg-red-50 dark:bg-red-500/10",      c:"text-red-600"    },
             { label:"Warnings",       value:warns,             ic:"bx bx-alarm",      bg:"bg-yellow-50 dark:bg-yellow-500/10",c:"text-yellow-600" },
-            { label:"Unique Actors",  value:[...new Set(AUDIT_LOG.map(e=>e.actor))].length, ic:"bx bx-user", bg:"bg-purple-50 dark:bg-purple-500/10",c:"text-purple-600" },
+            { label:"Unique Actors",  value:[...new Set(scopedAuditLog.map(e=>e.actor))].length, ic:"bx bx-user", bg:"bg-purple-50 dark:bg-purple-500/10",c:"text-purple-600" },
           ].map(k=>(
             <div key={k.label} className={`${k.bg} rounded-2xl p-4 flex items-center gap-3`}>
               <div className={`w-9 h-9 rounded-xl bg-white/70 dark:bg-white/10 flex items-center justify-center ${k.c}`}>
@@ -147,20 +160,20 @@ const AdminAudit: FC = () => {
               className="w-full pl-9 pr-4 py-2 rounded-xl border border-gray-200 dark:border-defaultborder/10 bg-white dark:bg-bodybg2 text-sm text-gray-800 dark:text-white focus:ring-2 focus:ring-indigo-500/30 outline-none"
               placeholder="Search action, target, or ID…"
               value={search}
-              onChange={e=>setSearch(e.target.value)}
+              onChange={e=>{setSearch(e.target.value);setPage(1);}}
             />
           </div>
-          <select value={catFilter}   onChange={e=>setCatFilter(e.target.value)}   className="px-3 py-2 rounded-xl border border-gray-200 dark:border-defaultborder/10 bg-white dark:bg-bodybg2 text-sm text-gray-700 dark:text-white outline-none">
+          <select value={catFilter}   onChange={e=>{setCatFilter(e.target.value);setPage(1);}}   className="px-3 py-2 rounded-xl border border-gray-200 dark:border-defaultborder/10 bg-white dark:bg-bodybg2 text-sm text-gray-700 dark:text-white outline-none">
             <option value="all">All categories</option>
             {["kyc","user","float","loan","fraud","auth","system"].map(c=><option key={c} value={c}>{c}</option>)}
           </select>
-          <select value={sevFilter}   onChange={e=>setSevFilter(e.target.value)}   className="px-3 py-2 rounded-xl border border-gray-200 dark:border-defaultborder/10 bg-white dark:bg-bodybg2 text-sm text-gray-700 dark:text-white outline-none">
+          <select value={sevFilter}   onChange={e=>{setSevFilter(e.target.value);setPage(1);}}   className="px-3 py-2 rounded-xl border border-gray-200 dark:border-defaultborder/10 bg-white dark:bg-bodybg2 text-sm text-gray-700 dark:text-white outline-none">
             <option value="all">All severities</option>
             <option value="info">Info</option>
             <option value="warn">Warning</option>
             <option value="critical">Critical</option>
           </select>
-          <select value={actorFilter} onChange={e=>setActorFilter(e.target.value)} className="px-3 py-2 rounded-xl border border-gray-200 dark:border-defaultborder/10 bg-white dark:bg-bodybg2 text-sm text-gray-700 dark:text-white outline-none">
+          <select value={actorFilter} onChange={e=>{setActorFilter(e.target.value);setPage(1);}} className="px-3 py-2 rounded-xl border border-gray-200 dark:border-defaultborder/10 bg-white dark:bg-bodybg2 text-sm text-gray-700 dark:text-white outline-none">
             <option value="">All actors</option>
             {actors.map(a=><option key={a} value={a}>{a}</option>)}
           </select>
@@ -184,9 +197,9 @@ const AdminAudit: FC = () => {
               <tbody className="divide-y divide-gray-50 dark:divide-defaultborder/5">
                 {visible.length === 0 ? (
                   <tr><td colSpan={9} className="text-center py-12 text-gray-400 text-sm">No entries match the current filters</td></tr>
-                ) : visible.map((e,index) => (
+                ) : paged.map((e,index) => (
                   <tr key={e.id} className={`hover:bg-gray-50 dark:hover:bg-bodybg transition ${e.severity==="critical"?"bg-red-50/30 dark:bg-red-500/5":""}`}>
-                    <td className={TABLE_NO_CELL_CLASS}>{getRowNumber(index,1,visible.length||1)}</td>
+                    <td className={TABLE_NO_CELL_CLASS}>{getRowNumber(index,page,PAGE_SIZE)}</td>
                     <td className="px-4 py-3 font-mono text-xs text-gray-400">{e.id}</td>
                     <td className="px-4 py-3 text-xs text-gray-400 whitespace-nowrap">{e.timestamp}</td>
                     <td className="px-4 py-3">
@@ -210,6 +223,14 @@ const AdminAudit: FC = () => {
               </tbody>
             </table>
           </div>
+          <TablePagination
+            page={page}
+            totalPages={totalPages}
+            totalItems={visible.length}
+            pageSize={PAGE_SIZE}
+            onChange={setPage}
+            itemLabel="audit events"
+          />
           <div className="px-5 py-3 border-t border-gray-50 dark:border-defaultborder/5 text-xs text-gray-400">
             Showing {visible.length} of {AUDIT_LOG.length} events
           </div>

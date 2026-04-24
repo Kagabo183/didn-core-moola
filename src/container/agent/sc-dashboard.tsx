@@ -4,6 +4,7 @@
  * Same capabilities as TC but narrower scope.
  */
 import { FC, Fragment, useMemo, useState } from "react";
+import TablePagination from "../../components/common/table-pagination";
 import { useNavigate } from "react-router-dom";
 import ReactApexChart from "react-apexcharts";
 import Pageheader from "../../components/common/page-header/pageheader";
@@ -12,6 +13,7 @@ import { useAuth } from "../../components/common/contextapi";
 import jsPDF from "jspdf";
 import * as XLSX from "xlsx";
 import { getRowNumber, TABLE_NO_CELL_CLASS, TABLE_NO_HEADER_CLASS } from "../../lib/tableNumbering";
+import { AdminDateRangeBar, filterByAdminRange, getRangeMeta, useAdminDateRange } from "../admin/admin-date-range";
 
 const Stat = ({ label, value, sub, icon, bg }: any) => (
   <div className="bg-white dark:bg-bodybg2 rounded-xl border border-gray-100 dark:border-defaultborder/10 p-5 shadow-sm">
@@ -38,7 +40,9 @@ const txTypeLabel: Record<string,string> = {
 const SCDashboard: FC = () => {
   const navigate = useNavigate();
   const { user } = useAuth();
-  const { state, getAgentsBySector, getTxBySector, getTodayTx, getWeekTx, getMonthTx, getSectorFloatTotal, getLowFloatAgents } = useDemoStore();
+  const { state, getAgentsBySector, getTxBySector, getSectorFloatTotal, getLowFloatAgents } = useDemoStore();
+  const { selectedRange } = useAdminDateRange();
+  const rangeMeta = getRangeMeta(selectedRange);
 
   const mySectorId  = user?.sectorId ?? state.sectors[0]?.id ?? "SEC-01";
   const mySector    = state.sectors.find(s=>s.id===mySectorId);
@@ -46,13 +50,21 @@ const SCDashboard: FC = () => {
 
   const [tab, setTab] = useState<"overview"|"agents"|"float"|"analytics"|"reports">("overview");
   const [statusFilter, setStatusFilter] = useState<string>("all");
-  const [reportPeriod, setReportPeriod] = useState<"today"|"week"|"month">("week");
+  const [agentPage, setAgentPage]       = useState(1);
+  const [reportPage, setReportPage]     = useState(1);
+
+  const AGENT_PAGE_SIZE  = 20;
+  const REPORT_PAGE_SIZE = 20;
 
   const myAgents  = getAgentsBySector(mySectorId);
   const myTxs     = getTxBySector(mySectorId);
-  const todayTx   = getTodayTx({ sectorId: mySectorId });
-  const weekTx    = getWeekTx({ sectorId: mySectorId });
-  const monthTx   = getMonthTx({ sectorId: mySectorId });
+  const rangeTx   = useMemo(
+    () => filterByAdminRange(myTxs, selectedRange, (transaction) => transaction.date),
+    [myTxs, selectedRange],
+  );
+  const todayTx   = rangeTx;
+  const weekTx    = rangeTx;
+  const monthTx   = rangeTx;
   const floatTot  = getSectorFloatTotal(mySectorId);
   const lowFloat  = getLowFloatAgents(20000).filter(a=>a.sectorId===mySectorId);
 
@@ -66,15 +78,21 @@ const SCDashboard: FC = () => {
   const weeklyData = useMemo(() => Array.from({length:7},(_,i)=>{
     const d = new Date(); d.setDate(d.getDate()-(6-i));
     const label = d.toLocaleDateString("en",{weekday:"short"});
-    const vol = myTxs.filter(t=>{const td=new Date(t.date);return td.getDate()===d.getDate()&&td.getMonth()===d.getMonth()&&t.status==="completed";}).reduce((s,t)=>s+t.amount,0);
+    const vol = rangeTx.filter(t=>{const td=new Date(t.date);return td.getDate()===d.getDate()&&td.getMonth()===d.getMonth()&&t.status==="completed";}).reduce((s,t)=>s+t.amount,0);
     return { label, vol };
-  }), [myTxs]);
+  }), [rangeTx]);
 
   // Filtered agents
   const filteredAgents = myAgents.filter(a => statusFilter==="all"||a.status===statusFilter);
+  const agentTotalPages = Math.max(1, Math.ceil(filteredAgents.length / AGENT_PAGE_SIZE));
+  const safeAgentPage   = Math.min(agentPage, agentTotalPages);
+  const pagedAgents     = filteredAgents.slice((safeAgentPage - 1) * AGENT_PAGE_SIZE, safeAgentPage * AGENT_PAGE_SIZE);
 
-  // Report period txns
-  const reportTx = reportPeriod==="today" ? todayTx : reportPeriod==="week" ? weekTx : monthTx;
+  // Shared-range transactions
+  const reportTx = rangeTx;
+  const reportTotalPages = Math.max(1, Math.ceil(reportTx.length / REPORT_PAGE_SIZE));
+  const safeReportPage   = Math.min(reportPage, reportTotalPages);
+  const pagedReportTx    = reportTx.slice((safeReportPage - 1) * REPORT_PAGE_SIZE, safeReportPage * REPORT_PAGE_SIZE);
 
   // Export
   const exportPDF = () => {
@@ -84,7 +102,7 @@ const SCDashboard: FC = () => {
     doc.text(`Sector Champion: ${mySector?.championName}`, 14, 28);
     doc.text(`Territory: ${myTerritory?.name}`, 14, 36);
     doc.text(`Generated: ${new Date().toLocaleString()}`, 14, 44);
-    doc.text(`Period: ${reportPeriod}`, 14, 52);
+    doc.text(`Period: ${rangeMeta.shortLabel}`, 14, 52);
     doc.text(`Volume: ${fmtRWF(reportTx.filter(t=>t.status==="completed").reduce((s,t)=>s+t.amount,0))}`, 14, 60);
     doc.text(`Transactions: ${reportTx.length}`, 14, 68);
     doc.text(`Float Total: ${fmtRWF(floatTot)}`, 14, 76);
@@ -96,7 +114,7 @@ const SCDashboard: FC = () => {
       doc.text(`${a.name}  |  ${fmtRWF(a.floatBalance)}  |  ${a.status}`, 14, y);
       y += 7; if(y>270){doc.addPage();y=20;}
     });
-    doc.save(`sector-report-${reportPeriod}.pdf`);
+    doc.save(`sector-report-${selectedRange}.pdf`);
   };
 
   const exportExcel = () => {
@@ -116,7 +134,7 @@ const SCDashboard: FC = () => {
       "Amount": t.amount, "Status": t.status, "Date": new Date(t.date).toLocaleString(),
     }));
     XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(txRows), "Transactions");
-    XLSX.writeFile(wb, `sector-report-${reportPeriod}.xlsx`);
+    XLSX.writeFile(wb, `sector-report-${selectedRange}.xlsx`);
   };
 
   const lineOptions: any = {
@@ -154,13 +172,14 @@ const SCDashboard: FC = () => {
       <Pageheader currentpage={`${mySector?.name ?? "Sector"} — Overview`} activepage="Sector Champion" mainpage="Dashboard" />
 
       <div className="space-y-5">
+        <AdminDateRangeBar description="Use one shared date range across sector KPIs, analytics, and reports." />
 
         {/* Sector Banner */}
         <div className="bg-gradient-to-r from-cyan-500 to-teal-600 rounded-xl p-5 text-white flex items-center justify-between">
           <div>
             <p className="text-white/70 text-xs font-semibold uppercase tracking-wider">Sector</p>
             <h2 className="text-xl font-bold mt-0.5">{mySector?.name ?? "Your Sector"}</h2>
-            <p className="text-white/70 text-sm mt-0.5">Champion: {mySector?.championName} · {myTerritory?.name}</p>
+            <p className="text-white/70 text-sm mt-0.5">Champion: {mySector?.championName} · {myTerritory?.name} · {rangeMeta.label}</p>
           </div>
           <div className="grid grid-cols-3 gap-4 text-center">
             <div><p className="text-2xl font-bold">{myAgents.length}</p><p className="text-xs text-white/70">Agents</p></div>
@@ -179,7 +198,7 @@ const SCDashboard: FC = () => {
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
           <Stat label="Active Agents"  value={String(active.length)}       sub={`of ${myAgents.length} total`}      icon="bx bx-group"        bg="bg-green-100 text-green-600"  />
           <Stat label="Sector Float"   value={`RWF ${fmtK(floatTot)}`}    sub="live balance"                        icon="bx bx-wallet"       bg="bg-cyan-100 text-cyan-600"    />
-          <Stat label="Week Volume"    value={`RWF ${fmtK(weekVol)}`}     sub={`${weekTx.length} txns`}             icon="bx bx-transfer"     bg="bg-indigo-100 text-indigo-600"/>
+          <Stat label={`${rangeMeta.shortLabel} Volume`} value={`RWF ${fmtK(weekVol)}`} sub={`${weekTx.length} txns`} icon="bx bx-transfer" bg="bg-indigo-100 text-indigo-600"/>
           <Stat label="Low Float"      value={String(lowFloat.length)}     sub="agents below RWF 20k"                icon="bx bx-error-circle" bg="bg-red-100 text-red-600"      />
         </div>
 
@@ -261,9 +280,9 @@ const SCDashboard: FC = () => {
                   </tr>
                 </thead>
                 <tbody>
-                  {filteredAgents.map((a, index)=>(
+                  {pagedAgents.map((a, index)=>(
                     <tr key={a.id} className="border-b border-gray-50 dark:border-defaultborder/5 hover:bg-gray-50 dark:hover:bg-bodybg">
-                      <td className={TABLE_NO_CELL_CLASS}>{getRowNumber(index, 1, filteredAgents.length || 1)}</td>
+                      <td className={TABLE_NO_CELL_CLASS}>{getRowNumber(index, safeAgentPage, AGENT_PAGE_SIZE)}</td>
                       <td className="py-3 font-medium text-gray-800 dark:text-white">{a.name}</td>
                       <td className="py-3 text-xs text-gray-400">{a.phone}</td>
                       <td className="py-3"><StatusBadge s={a.status} /></td>
@@ -276,6 +295,14 @@ const SCDashboard: FC = () => {
                 </tbody>
               </table>
             </div>
+            <TablePagination
+              page={safeAgentPage}
+              totalPages={agentTotalPages}
+              totalItems={filteredAgents.length}
+              pageSize={AGENT_PAGE_SIZE}
+              onChange={setAgentPage}
+              itemLabel="agents"
+            />
           </div>
         )}
 
@@ -375,12 +402,7 @@ const SCDashboard: FC = () => {
           <div className="space-y-4">
             <div className="flex gap-2 items-center">
               <span className="text-sm font-semibold text-gray-700 dark:text-white">Period:</span>
-              {(["today","week","month"] as const).map(p=>(
-                <button key={p} onClick={()=>setReportPeriod(p)}
-                  className={`px-4 py-1.5 rounded-lg text-sm font-semibold capitalize transition-colors ${reportPeriod===p?"bg-cyan-600 text-white":"bg-gray-100 text-gray-600 dark:bg-bodybg dark:text-white/60 hover:bg-gray-200"}`}>
-                  {p}
-                </button>
-              ))}
+              <span className="px-4 py-1.5 rounded-lg text-sm font-semibold bg-cyan-600 text-white">{rangeMeta.label}</span>
               <div className="ml-auto flex gap-2">
                 <button onClick={exportPDF}   className="px-4 py-2 bg-indigo-600 text-white rounded-lg text-sm font-semibold hover:bg-indigo-700 flex items-center gap-1.5"><i className="bx bx-file-pdf"></i>PDF</button>
                 <button onClick={exportExcel} className="px-4 py-2 bg-green-600 text-white rounded-lg text-sm font-semibold hover:bg-green-700 flex items-center gap-1.5"><i className="bx bx-spreadsheet"></i>Excel</button>
@@ -410,11 +432,11 @@ const SCDashboard: FC = () => {
                   </tr>
                 </thead>
                 <tbody>
-                  {reportTx.slice(0,30).map((tx, index)=>{
+                  {pagedReportTx.map((tx, index)=>{
                     const sc: Record<string,string>={completed:"text-green-600 bg-green-50",pending:"text-yellow-600 bg-yellow-50",failed:"text-red-600 bg-red-50"};
                     return (
                       <tr key={tx.id} className="border-b border-gray-50 dark:border-defaultborder/5 hover:bg-gray-50 dark:hover:bg-bodybg">
-                        <td className={TABLE_NO_CELL_CLASS}>{getRowNumber(index, 1, Math.min(reportTx.length, 30) || 1)}</td>
+                        <td className={TABLE_NO_CELL_CLASS}>{getRowNumber(index, safeReportPage, REPORT_PAGE_SIZE)}</td>
                         <td className="py-2.5 font-mono text-xs text-gray-400">{tx.id}</td>
                         <td className="py-2.5 font-medium text-gray-800 dark:text-white">{tx.agentName}</td>
                         <td className="py-2.5 text-gray-600">{txTypeLabel[tx.type]}</td>
@@ -427,7 +449,15 @@ const SCDashboard: FC = () => {
                 </tbody>
               </table>
             </div>
-          </div>
+            <TablePagination
+              page={safeReportPage}
+              totalPages={reportTotalPages}
+              totalItems={reportTx.length}
+              pageSize={REPORT_PAGE_SIZE}
+              onChange={setReportPage}
+              itemLabel="transactions"
+            />
+        </div>
         )}
 
       </div>

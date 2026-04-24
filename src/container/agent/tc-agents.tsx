@@ -3,10 +3,12 @@
  * Single purpose: view, search, and filter all agents in the territory.
  */
 import { FC, Fragment, useMemo, useState } from "react";
+import TablePagination from "../../components/common/table-pagination";
 import Pageheader from "../../components/common/page-header/pageheader";
 import { useDemoStore, fmtRWF } from "../../store/demoStore";
 import { useAuth } from "../../components/common/contextapi";
 import { getRowNumber, TABLE_NO_CELL_CLASS, TABLE_NO_HEADER_CLASS } from "../../lib/tableNumbering";
+import { AdminDateRangeBar, filterByAdminRange, useAdminDateRange } from "../admin/admin-date-range";
 
 const StatusBadge = ({ status }: { status: string }) => {
   const c: Record<string, string> = {
@@ -20,31 +22,56 @@ const StatusBadge = ({ status }: { status: string }) => {
 const TCAgents: FC = () => {
   const { user } = useAuth();
   const { state, getAgentsByTerritory, getSectorsByTerritory } = useDemoStore();
+  const { selectedRange } = useAdminDateRange();
 
   const myTerritoryId = user?.territoryId ?? state.territories[0]?.id ?? "TER-01";
   const myAgents  = getAgentsByTerritory(myTerritoryId);
   const mySectors = getSectorsByTerritory(myTerritoryId);
+  const rangeTransactions = useMemo(
+    () => filterByAdminRange(
+      state.transactions.filter((transaction) => transaction.territoryId === myTerritoryId),
+      selectedRange,
+      (transaction) => transaction.date,
+    ),
+    [myTerritoryId, selectedRange, state.transactions],
+  );
+  const scopedAgentIds = useMemo(
+    () => new Set(rangeTransactions.map((transaction) => transaction.agentId)),
+    [rangeTransactions],
+  );
+  const scopedAgents = useMemo(
+    () => myAgents.filter((agent) => scopedAgentIds.has(agent.id)),
+    [myAgents, scopedAgentIds],
+  );
 
   const [statusFilter, setStatusFilter] = useState("all");
   const [sectorFilter, setSectorFilter] = useState("all");
   const [search, setSearch]             = useState("");
+  const [page, setPage]                 = useState(1);
 
-  const filtered = useMemo(() => myAgents.filter(a => {
+  const PAGE_SIZE  = 20;
+
+  const filtered = useMemo(() => scopedAgents.filter(a => {
     if (statusFilter !== "all" && a.status !== statusFilter) return false;
     if (sectorFilter !== "all" && a.sectorId !== sectorFilter) return false;
     if (search && !a.name.toLowerCase().includes(search.toLowerCase()) && !a.phone.includes(search)) return false;
     return true;
-  }), [myAgents, statusFilter, sectorFilter, search]);
+  }), [scopedAgents, statusFilter, sectorFilter, search]);
 
-  const active    = myAgents.filter(a => a.status === "active").length;
-  const inactive  = myAgents.filter(a => a.status === "inactive").length;
-  const suspended = myAgents.filter(a => a.status === "suspended").length;
+  const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
+  const safePage   = Math.min(page, totalPages);
+  const paged      = filtered.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE);
+
+  const active    = scopedAgents.filter(a => a.status === "active").length;
+  const inactive  = scopedAgents.filter(a => a.status === "inactive").length;
+  const suspended = scopedAgents.filter(a => a.status === "suspended").length;
 
   return (
     <Fragment>
       <Pageheader currentpage="Agents" activepage="Territory Coordinator" mainpage="Agents" />
 
       <div className="space-y-5">
+        <AdminDateRangeBar description="Filter territory agents based on activity in the selected shared time range." />
 
         {/* Summary Strip */}
         <div className="grid grid-cols-3 gap-4">
@@ -79,6 +106,7 @@ const TCAgents: FC = () => {
               {mySectors.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
             </select>
             <span className="text-xs text-gray-400 self-center">{filtered.length} agents</span>
+            {totalPages > 1 && <span className="text-xs text-gray-400">Page {safePage}/{totalPages}</span>}
           </div>
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
@@ -91,11 +119,11 @@ const TCAgents: FC = () => {
                 </tr>
               </thead>
               <tbody>
-                {filtered.map((a, index) => {
+                {paged.map((a, index) => {
                   const sec = mySectors.find(s => s.id === a.sectorId);
                   return (
                     <tr key={a.id} className="border-b border-gray-50 dark:border-defaultborder/5 hover:bg-gray-50 dark:hover:bg-bodybg">
-                      <td className={TABLE_NO_CELL_CLASS}>{getRowNumber(index, 1, filtered.length || 1)}</td>
+                      <td className={TABLE_NO_CELL_CLASS}>{getRowNumber(index, safePage, PAGE_SIZE)}</td>
                       <td className="py-3 font-medium text-gray-800 dark:text-white">{a.name}</td>
                       <td className="py-3 text-xs text-gray-500">{a.phone}</td>
                       <td className="py-3 text-xs text-gray-500">{sec?.name ?? "—"}</td>
@@ -119,6 +147,14 @@ const TCAgents: FC = () => {
               </tbody>
             </table>
           </div>
+          <TablePagination
+            page={safePage}
+            totalPages={totalPages}
+            totalItems={filtered.length}
+            pageSize={PAGE_SIZE}
+            onChange={setPage}
+            itemLabel="agents"
+          />
         </div>
 
       </div>

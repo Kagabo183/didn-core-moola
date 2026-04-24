@@ -3,12 +3,14 @@
  * Single purpose: high-level territory health overview.
  * Shows: Total Agents, Sector Champions, Weekly Volume, Open Issues.
  */
-import { FC, Fragment, useMemo } from "react";
+import { FC, Fragment, useMemo, useState } from "react";
+import TablePagination from "../../components/common/table-pagination";
 import { useNavigate } from "react-router-dom";
 import Pageheader from "../../components/common/page-header/pageheader";
 import { useDemoStore, fmtK } from "../../store/demoStore";
 import { useAuth } from "../../components/common/contextapi";
 import { getRowNumber, TABLE_NO_CELL_CLASS, TABLE_NO_HEADER_CLASS } from "../../lib/tableNumbering";
+import { AdminDateRangeBar, filterByAdminRange, getRangeMeta, useAdminDateRange } from "../admin/admin-date-range";
 
 const KPI = ({ label, value, sub, icon, bg }: { label: string; value: string; sub: string; icon: string; bg: string }) => (
   <div className="bg-white dark:bg-bodybg2 rounded-xl shadow-sm border border-gray-100 dark:border-defaultborder/10 p-5">
@@ -26,7 +28,9 @@ const KPI = ({ label, value, sub, icon, bg }: { label: string; value: string; su
 const TCDashboard: FC = () => {
   const navigate = useNavigate();
   const { user } = useAuth();
-  const { state, getAgentsByTerritory, getSectorsByTerritory, getWeekTx, getLowFloatAgents } = useDemoStore();
+  const { state, getAgentsByTerritory, getSectorsByTerritory, getLowFloatAgents } = useDemoStore();
+  const { selectedRange } = useAdminDateRange();
+  const rangeMeta = getRangeMeta(selectedRange);
 
   // Determine which territory this TC manages
   const myTerritoryId = user?.territoryId ?? state.territories[0]?.id ?? "TER-01";
@@ -34,31 +38,53 @@ const TCDashboard: FC = () => {
 
   const myAgents  = getAgentsByTerritory(myTerritoryId);
   const mySectors = getSectorsByTerritory(myTerritoryId);
-  const weekTx    = getWeekTx({ territoryId: myTerritoryId });
-  const lowFloat  = getLowFloatAgents(20000).filter(a => a.territoryId === myTerritoryId);
-  const suspended = myAgents.filter(a => a.status === "suspended");
+  const territoryTransactions = useMemo(
+    () => filterByAdminRange(
+      state.transactions.filter((transaction) => transaction.territoryId === myTerritoryId),
+      selectedRange,
+      (transaction) => transaction.date,
+    ),
+    [myTerritoryId, selectedRange, state.transactions],
+  );
+  const transactingAgentIds = useMemo(
+    () => new Set(territoryTransactions.map((transaction) => transaction.agentId)),
+    [territoryTransactions],
+  );
+  const scopedAgents = useMemo(
+    () => myAgents.filter((agent) => transactingAgentIds.has(agent.id)),
+    [myAgents, transactingAgentIds],
+  );
+  const lowFloat  = getLowFloatAgents(20000).filter((agent) => agent.territoryId === myTerritoryId && transactingAgentIds.has(agent.id));
+  const suspended = scopedAgents.filter((agent) => agent.status === "suspended");
 
-  const weekVol    = weekTx.filter(t => t.status === "completed").reduce((s, t) => s + t.amount, 0);
+  const rangeVol    = territoryTransactions.filter((transaction) => transaction.status === "completed").reduce((sum, transaction) => sum + transaction.amount, 0);
   const openIssues = lowFloat.length + suspended.length;
 
   const sectorSummary = useMemo(() => mySectors.map(sec => {
-    const agents = myAgents.filter(a => a.sectorId === sec.id);
+    const agents = scopedAgents.filter(a => a.sectorId === sec.id);
     const active = agents.filter(a => a.status === "active").length;
     return { id: sec.id, name: sec.name, championName: sec.championName, total: agents.length, active };
-  }), [mySectors, myAgents]);
+  }), [mySectors, scopedAgents]);
+
+  const SEC_PAGE_SIZE   = 10;
+  const [secPage, setSecPage] = useState(1);
+  const secTotalPages = Math.max(1, Math.ceil(sectorSummary.length / SEC_PAGE_SIZE));
+  const safSecPage    = Math.min(secPage, secTotalPages);
+  const pagedSectors  = sectorSummary.slice((safSecPage - 1) * SEC_PAGE_SIZE, safSecPage * SEC_PAGE_SIZE);
 
   return (
     <Fragment>
       <Pageheader currentpage={`${myTerritory?.name ?? "Territory"} — Dashboard`} activepage="Territory Coordinator" mainpage="Dashboard" />
 
       <div className="space-y-5">
+        <AdminDateRangeBar description="Apply one shared range across territory KPIs, sector activity, and issue monitoring." />
 
         {/* Territory Banner */}
         <div className="bg-gradient-to-r from-indigo-600 to-purple-600 rounded-xl p-5 text-white flex flex-wrap items-center justify-between gap-4">
           <div>
             <p className="text-white/70 text-xs font-semibold uppercase tracking-wider">Territory</p>
             <h2 className="text-xl font-bold mt-0.5">{myTerritory?.name ?? "Your Territory"}</h2>
-            <p className="text-white/70 text-sm mt-0.5">Coordinator: {myTerritory?.coordinatorName}</p>
+            <p className="text-white/70 text-sm mt-0.5">Coordinator: {myTerritory?.coordinatorName} · {rangeMeta.label}</p>
           </div>
           <button
             onClick={() => navigate(`${import.meta.env.BASE_URL}network/recruitment`)}
@@ -70,9 +96,9 @@ const TCDashboard: FC = () => {
 
         {/* 4 KPI Cards */}
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-          <KPI label="Total Agents"     value={String(myAgents.length)}  sub={`${myAgents.filter(a => a.status === "active").length} active`} icon="bx bx-group"        bg="bg-indigo-100 text-indigo-600" />
+          <KPI label="Total Agents"     value={String(scopedAgents.length)}  sub={`${scopedAgents.filter(a => a.status === "active").length} active`} icon="bx bx-group"        bg="bg-indigo-100 text-indigo-600" />
           <KPI label="Sector Champions" value={String(mySectors.length)} sub={`across ${mySectors.length} sectors`}                          icon="bx bx-sitemap"      bg="bg-purple-100 text-purple-600" />
-          <KPI label="Weekly Volume"    value={`RWF ${fmtK(weekVol)}`}  sub={`${weekTx.length} transactions`}                                icon="bx bx-transfer"     bg="bg-teal-100 text-teal-600"    />
+          <KPI label={`${rangeMeta.shortLabel} Volume`} value={`RWF ${fmtK(rangeVol)}`} sub={`${territoryTransactions.length} transactions`} icon="bx bx-transfer" bg="bg-teal-100 text-teal-600" />
           <KPI label="Open Issues"      value={String(openIssues)}       sub="low float + suspended agents"                                   icon="bx bx-error-circle" bg={openIssues > 0 ? "bg-red-100 text-red-600" : "bg-green-100 text-green-600"} />
         </div>
 
@@ -92,9 +118,9 @@ const TCDashboard: FC = () => {
                 </tr>
               </thead>
               <tbody>
-                {sectorSummary.map((sec, index) => (
+                {pagedSectors.map((sec, index) => (
                   <tr key={sec.id} className="border-b border-gray-50 dark:border-defaultborder/5 hover:bg-gray-50 dark:hover:bg-bodybg">
-                    <td className={TABLE_NO_CELL_CLASS}>{getRowNumber(index, 1, sectorSummary.length || 1)}</td>
+                    <td className={TABLE_NO_CELL_CLASS}>{getRowNumber(index, safSecPage, SEC_PAGE_SIZE)}</td>
                     <td className="py-3 font-medium text-gray-800 dark:text-white">{sec.name}</td>
                     <td className="py-3 text-gray-600 dark:text-white/70">{sec.championName}</td>
                     <td className="py-3 text-gray-700 dark:text-white/80">{sec.total}</td>
@@ -112,6 +138,14 @@ const TCDashboard: FC = () => {
               </tbody>
             </table>
           </div>
+          <TablePagination
+            page={safSecPage}
+            totalPages={secTotalPages}
+            totalItems={sectorSummary.length}
+            pageSize={SEC_PAGE_SIZE}
+            onChange={setSecPage}
+            itemLabel="sectors"
+          />
         </div>
 
       </div>

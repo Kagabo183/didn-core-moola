@@ -1,0 +1,1 @@
+import{j as e,r}from"./index-CxqLwlPi.js";import{P as t}from"./pageheader-CjSfayEv.js";const s=()=>e.jsx(r.Fragment,{children:e.jsx(t,{currentpage:"Empty",activepage:"Pages",mainpage:"Empty"})});export{s as default};

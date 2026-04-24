@@ -3,15 +3,15 @@
  * Single purpose: generate and export territory reports.
  * Date filter + summary cards + transaction table + PDF/Excel export.
  */
-import { FC, Fragment, useState } from "react";
+import { FC, Fragment, useMemo, useState } from "react";
+import TablePagination from "../../components/common/table-pagination";
 import Pageheader from "../../components/common/page-header/pageheader";
 import { useDemoStore, fmtRWF } from "../../store/demoStore";
 import { useAuth } from "../../components/common/contextapi";
 import jsPDF from "jspdf";
 import * as XLSX from "xlsx";
 import { getRowNumber, TABLE_NO_CELL_CLASS, TABLE_NO_HEADER_CLASS } from "../../lib/tableNumbering";
-
-type Period = "today" | "week" | "month";
+import { AdminDateRangeBar, filterByAdminRange, getRangeMeta, useAdminDateRange } from "../admin/admin-date-range";
 
 const txTypeLabel: Record<string, string> = {
   cash_in: "Cash In", cash_out: "Cash Out", float_purchase: "Float Purchase",
@@ -20,34 +20,42 @@ const txTypeLabel: Record<string, string> = {
 
 const TCReports: FC = () => {
   const { user } = useAuth();
-  const { state, getAgentsByTerritory, getSectorsByTerritory, getTodayTx, getWeekTx, getMonthTx, getTerritoryFloatTotal } = useDemoStore();
+  const { state, getAgentsByTerritory, getSectorsByTerritory, getTerritoryFloatTotal } = useDemoStore();
+  const { selectedRange } = useAdminDateRange();
+  const rangeMeta = getRangeMeta(selectedRange);
 
   const myTerritoryId = user?.territoryId ?? state.territories[0]?.id ?? "TER-01";
   const myTerritory   = state.territories.find(t => t.id === myTerritoryId);
-
-  const [period, setPeriod] = useState<Period>("week");
 
   const myAgents   = getAgentsByTerritory(myTerritoryId);
   const mySectors  = getSectorsByTerritory(myTerritoryId);
   const floatTotal = getTerritoryFloatTotal(myTerritoryId);
 
-  const todayTx = getTodayTx({ territoryId: myTerritoryId });
-  const weekTx  = getWeekTx({ territoryId: myTerritoryId });
-  const monthTx = getMonthTx({ territoryId: myTerritoryId });
-
-  const reportTx  = period === "today" ? todayTx : period === "week" ? weekTx : monthTx;
+  const reportTx = useMemo(
+    () => filterByAdminRange(
+      state.transactions.filter((transaction) => transaction.territoryId === myTerritoryId),
+      selectedRange,
+      (transaction) => transaction.date,
+    ),
+    [myTerritoryId, selectedRange, state.transactions],
+  );
   const completed = reportTx.filter(t => t.status === "completed");
   const failed    = reportTx.filter(t => t.status === "failed");
   const volume    = completed.reduce((s, t) => s + t.amount, 0);
 
+  const TX_PAGE_SIZE  = 20;
+  const [txPage, setTxPage] = useState(1);
+  const txTotalPages = Math.max(1, Math.ceil(reportTx.length / TX_PAGE_SIZE));
+  const safeTxPage   = Math.min(txPage, txTotalPages);
+  const pagedTx      = reportTx.slice((safeTxPage - 1) * TX_PAGE_SIZE, safeTxPage * TX_PAGE_SIZE);
+
   const exportPDF = () => {
     const doc = new jsPDF();
-    const label = period.charAt(0).toUpperCase() + period.slice(1);
     doc.setFontSize(16);
     doc.text(`Territory Report — ${myTerritory?.name ?? "Territory"}`, 14, 20);
     doc.setFontSize(10);
     doc.text(`Coordinator: ${myTerritory?.coordinatorName ?? ""}`, 14, 30);
-    doc.text(`Period: ${label}  |  Generated: ${new Date().toLocaleString()}`, 14, 38);
+    doc.text(`Period: ${rangeMeta.shortLabel}  |  Generated: ${new Date().toLocaleString()}`, 14, 38);
     doc.text(`Volume: ${fmtRWF(volume)}`, 14, 48);
     doc.text(`Transactions: ${reportTx.length} total, ${failed.length} failed`, 14, 56);
     doc.text(`Float Total: ${fmtRWF(floatTotal)}`, 14, 64);
@@ -65,7 +73,7 @@ const TCReports: FC = () => {
       y += 6;
       if (y > 270) { doc.addPage(); y = 20; }
     });
-    doc.save(`territory-report-${period}.pdf`);
+    doc.save(`territory-report-${selectedRange}.pdf`);
   };
 
   const exportExcel = () => {
@@ -91,7 +99,7 @@ const TCReports: FC = () => {
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(txRows), "Transactions");
     XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(agentRows), "Agents");
-    XLSX.writeFile(wb, `territory-report-${period}.xlsx`);
+    XLSX.writeFile(wb, `territory-report-${selectedRange}.xlsx`);
   };
 
   return (
@@ -99,23 +107,12 @@ const TCReports: FC = () => {
       <Pageheader currentpage="Reports" activepage="Territory Coordinator" mainpage="Reports" />
 
       <div className="space-y-5">
+        <AdminDateRangeBar description="Keep territory reports aligned with the shared dashboard date range." />
 
         {/* Period selector + Export buttons */}
         <div className="bg-white dark:bg-bodybg2 rounded-xl border border-gray-100 dark:border-defaultborder/10 p-4 shadow-sm flex flex-wrap items-center gap-3">
           <span className="text-sm font-semibold text-gray-700 dark:text-white">Period:</span>
-          {(["today", "week", "month"] as const).map(p => (
-            <button
-              key={p}
-              onClick={() => setPeriod(p)}
-              className={`px-4 py-1.5 rounded-lg text-sm font-semibold capitalize transition-colors ${
-                period === p
-                  ? "bg-indigo-600 text-white"
-                  : "bg-gray-100 text-gray-600 dark:bg-bodybg dark:text-white/60 hover:bg-gray-200"
-              }`}
-            >
-              {p}
-            </button>
-          ))}
+          <span className="px-4 py-1.5 rounded-lg text-sm font-semibold bg-indigo-600 text-white">{rangeMeta.label}</span>
           <div className="ml-auto flex gap-2">
             <button
               onClick={exportPDF}
@@ -150,7 +147,7 @@ const TCReports: FC = () => {
         {/* Transaction Table */}
         <div className="bg-white dark:bg-bodybg2 rounded-xl border border-gray-100 dark:border-defaultborder/10 p-5 shadow-sm overflow-x-auto">
           <h3 className="font-semibold text-gray-800 dark:text-white mb-4">
-            Transactions — {period.charAt(0).toUpperCase() + period.slice(1)}
+            Transactions — {rangeMeta.label}
           </h3>
           <table className="w-full text-sm">
             <thead>
@@ -162,7 +159,7 @@ const TCReports: FC = () => {
               </tr>
             </thead>
             <tbody>
-              {reportTx.slice(0, 50).map((tx, index) => {
+              {pagedTx.map((tx, index) => {
                 const sc: Record<string, string> = {
                   completed: "text-green-600 bg-green-50",
                   pending:   "text-yellow-600 bg-yellow-50",
@@ -171,7 +168,7 @@ const TCReports: FC = () => {
                 const sec = state.sectors.find(s => s.id === tx.sectorId);
                 return (
                   <tr key={tx.id} className="border-b border-gray-50 dark:border-defaultborder/5 hover:bg-gray-50 dark:hover:bg-bodybg">
-                    <td className={TABLE_NO_CELL_CLASS}>{getRowNumber(index, 1, Math.min(reportTx.length, 50) || 1)}</td>
+                    <td className={TABLE_NO_CELL_CLASS}>{getRowNumber(index, safeTxPage, TX_PAGE_SIZE)}</td>
                     <td className="py-2.5 font-mono text-xs text-gray-400">{tx.id}</td>
                     <td className="py-2.5 font-medium text-gray-800 dark:text-white">{tx.agentName}</td>
                     <td className="py-2.5 text-xs text-gray-500">{sec?.name ?? "—"}</td>
@@ -195,6 +192,14 @@ const TCReports: FC = () => {
               )}
             </tbody>
           </table>
+          <TablePagination
+            page={safeTxPage}
+            totalPages={txTotalPages}
+            totalItems={reportTx.length}
+            pageSize={TX_PAGE_SIZE}
+            onChange={setTxPage}
+            itemLabel="transactions"
+          />
         </div>
 
       </div>

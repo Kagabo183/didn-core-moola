@@ -8,9 +8,11 @@
  *   agent       → view own sub-agents, initiate float distribution (link to /agent/float)
  *   master_agent → view all agents in the network
  */
-import { FC, Fragment, useEffect, useState, useCallback } from "react";
+import { FC, Fragment, useEffect, useState, useCallback, useMemo } from "react";
+import TablePagination from "../../components/common/table-pagination";
 import Pageheader from "../../components/common/page-header/pageheader";
 import { getRowNumber, TABLE_NO_CELL_CLASS, TABLE_NO_HEADER_CLASS } from "../../lib/tableNumbering";
+import { AdminDateRangeBar, filterByAdminRange, getRangeMeta, useAdminDateRange } from "../admin/admin-date-range";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 interface SubAgent {
@@ -50,6 +52,8 @@ const DEMO: SubAgent[] = [
 
 // ─── Component ────────────────────────────────────────────────────────────────
 const SubAgents: FC = () => {
+  const { selectedRange } = useAdminDateRange();
+  const rangeMeta = getRangeMeta(selectedRange);
   const [agents,    setAgents]   = useState<SubAgent[]>([]);
   const [loading,   setLoading]  = useState(true);
   const [error,     setError]    = useState<string | null>(null);
@@ -89,17 +93,28 @@ const SubAgents: FC = () => {
 
   useEffect(() => { fetchAgents(); }, [fetchAgents]);
 
-  const visible = agents.filter(a =>
+  const scopedAgents = useMemo(
+    () => filterByAdminRange(agents, selectedRange, (agent) => agent.lastActivity),
+    [agents, selectedRange],
+  );
+
+  const visible = scopedAgents.filter(a =>
     (statusFlt === "all" || a.status === statusFlt) &&
     (a.name.toLowerCase().includes(search.toLowerCase()) ||
      a.id.toLowerCase().includes(search.toLowerCase()) ||
      a.phone.includes(search)),
   );
 
+  const PAGE_SIZE  = 15;
+  const [page, setPage] = useState(1);
+  const totalPages = Math.max(1, Math.ceil(visible.length / PAGE_SIZE));
+  const safePage   = Math.min(page, totalPages);
+  const paged      = visible.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE);
+
   // ── KPI summary ────────────────────────────────────────────────────────
-  const totalFloat   = agents.reduce((s, a) => s + a.floatBalance,  0);
-  const activeCount  = agents.filter(a => a.status === "active").length;
-  const lowFloat     = agents.filter(a => a.floatBalance < 5000 && a.status === "active").length;
+  const totalFloat   = scopedAgents.reduce((s, a) => s + a.floatBalance,  0);
+  const activeCount  = scopedAgents.filter(a => a.status === "active").length;
+  const lowFloat     = scopedAgents.filter(a => a.floatBalance < 5000 && a.status === "active").length;
 
   return (
     <Fragment>
@@ -110,11 +125,12 @@ const SubAgents: FC = () => {
       />
 
       <div className="p-4 md:p-6 space-y-6">
+        <AdminDateRangeBar description="Track sub-agent balances and activity using the same shared date range across role pages." />
 
         {/* ── KPI row ── */}
         <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
           {[
-            { label:"Total Sub-Agents",  value: agents.length,         icon:"bx bx-group",         bg:"bg-blue-50 dark:bg-blue-500/10",   icon_c:"text-blue-600" },
+            { label:`${rangeMeta.shortLabel} Sub-Agents`, value: scopedAgents.length, icon:"bx bx-group", bg:"bg-blue-50 dark:bg-blue-500/10", icon_c:"text-blue-600" },
             { label:"Active",            value: activeCount,            icon:"bx bx-check-circle",  bg:"bg-green-50 dark:bg-green-500/10", icon_c:"text-green-600" },
             { label:"Low Float",         value: lowFloat,               icon:"bx bx-error-circle",  bg:"bg-yellow-50 dark:bg-yellow-500/10", icon_c:"text-yellow-600" },
             { label:"Total Float Out",   value: fmtRWF(totalFloat),     icon:"bx bx-wallet-alt",    bg:"bg-purple-50 dark:bg-purple-500/10", icon_c:"text-purple-600" },
@@ -178,6 +194,7 @@ const SubAgents: FC = () => {
               <p className="text-base font-medium">No sub-agents found</p>
             </div>
           ) : (
+            <>
             <div className="overflow-x-auto">
               <table className="w-full text-sm">
                 <thead>
@@ -189,9 +206,9 @@ const SubAgents: FC = () => {
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-gray-50 dark:divide-zinc-800">
-                  {visible.map((a, index) => (
+                  {paged.map((a, index) => (
                     <tr key={a.id} className="hover:bg-gray-50 dark:hover:bg-zinc-800/50 transition">
-                      <td className={TABLE_NO_CELL_CLASS}>{getRowNumber(index, 1, visible.length || 1)}</td>
+                      <td className={TABLE_NO_CELL_CLASS}>{getRowNumber(index, safePage, PAGE_SIZE)}</td>
                       {/* Name + ID */}
                       <td className="px-4 py-3">
                         <p className="font-medium text-gray-900 dark:text-white whitespace-nowrap">{a.name}</p>
@@ -233,6 +250,15 @@ const SubAgents: FC = () => {
                 </tbody>
               </table>
             </div>
+            <TablePagination
+              page={safePage}
+              totalPages={totalPages}
+              totalItems={visible.length}
+              pageSize={PAGE_SIZE}
+              onChange={setPage}
+              itemLabel="sub-agents"
+            />
+            </>
           )}
         </div>
 

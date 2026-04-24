@@ -1,8 +1,9 @@
-import { FC, Fragment, useMemo } from "react";
+import { FC, Fragment, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import Pageheader from "../../components/common/page-header/pageheader";
 import { useAuth } from "../../components/common/contextapi";
 import { useDemoStore, fmtRWF } from "../../store/demoStore";
+import { AdminDateRangeBar, filterByAdminRange, getRangeMeta, useAdminDateRange } from "../admin/admin-date-range";
 
 const FLOAT_THRESHOLD = 20_000;
 
@@ -32,24 +33,44 @@ const AgentWorkspace: FC = () => {
   const navigate = useNavigate();
   const base = import.meta.env.BASE_URL;
   const { user } = useAuth();
-  const { state, getTodayTx, getWeekTx } = useDemoStore();
+  const { state } = useDemoStore();
+  const { selectedRange } = useAdminDateRange();
+  const rangeMeta = getRangeMeta(selectedRange);
+  const [txTypeFilter, setTxTypeFilter] = useState<"all" | "cash_in" | "cash_out" | "float_purchase" | "float_loan" | "float_distribution">("all");
+  const [txStatusFilter, setTxStatusFilter] = useState<"all" | "completed" | "pending" | "failed">("all");
+  const [txSearch, setTxSearch] = useState("");
 
   // Find the agent from demoStore by agentId (falls back to first agent for demo)
   const myAgent = useMemo(() =>
     state.agents.find(a => a.id === user?.agentId) ?? state.agents[0]
   , [state.agents, user?.agentId]);
 
-  const todayTx  = getTodayTx({ agentId: myAgent?.id });
-  const weekTx   = getWeekTx({ agentId: myAgent?.id });
-  const recentTx = (myAgent?.id
-    ? state.transactions.filter(t => t.agentId === myAgent.id)
-    : state.transactions.slice(0, 8)
-  ).slice(0, 8);
+  const rangeTx = useMemo(
+    () => filterByAdminRange(
+      myAgent?.id ? state.transactions.filter((transaction) => transaction.agentId === myAgent.id) : state.transactions,
+      selectedRange,
+      (transaction) => transaction.date,
+    ),
+    [myAgent?.id, selectedRange, state.transactions],
+  );
+  const filteredTx = useMemo(() => {
+    const query = txSearch.trim().toLowerCase();
+    return rangeTx.filter((transaction) => {
+      const typeMatch = txTypeFilter === "all" || transaction.type === txTypeFilter;
+      const statusMatch = txStatusFilter === "all" || transaction.status === txStatusFilter;
+      const searchMatch = query === ""
+        || transaction.id.toLowerCase().includes(query)
+        || transaction.description.toLowerCase().includes(query)
+        || transaction.agentName.toLowerCase().includes(query);
+      return typeMatch && statusMatch && searchMatch;
+    });
+  }, [rangeTx, txSearch, txStatusFilter, txTypeFilter]);
+  const recentTx = filteredTx.slice(0, 8);
 
-  const todayCompleted = todayTx.filter(t => t.status === "completed");
-  const todayFailed    = todayTx.filter(t => t.status === "failed");
-  const todayVol       = todayCompleted.reduce((s, t) => s + t.amount, 0);
-  const weekVol        = weekTx.filter(t => t.status === "completed").reduce((s, t) => s + t.amount, 0);
+  const todayCompleted = rangeTx.filter((transaction) => transaction.status === "completed");
+  const todayFailed    = rangeTx.filter((transaction) => transaction.status === "failed");
+  const todayVol       = todayCompleted.reduce((sum, transaction) => sum + transaction.amount, 0);
+  const weekVol        = todayVol;
 
   const floatBal   = myAgent?.floatBalance ?? 0;
   const isLowFloat = floatBal < FLOAT_THRESHOLD;
@@ -66,6 +87,7 @@ const AgentWorkspace: FC = () => {
       <Pageheader currentpage="Business Overview" activepage="My Business" mainpage="Overview" />
 
       <div className="space-y-5">
+        <AdminDateRangeBar description="Use one shared range across agent balances, activity cards, and recent transactions." />
 
         {/* Low float alert */}
         {isLowFloat && (
@@ -128,10 +150,10 @@ const AgentWorkspace: FC = () => {
         {/* Today stats */}
         <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
           {[
-            { label: "Today Transactions", value: String(todayTx.length),         icon: "bx bx-receipt",           bg: "bg-blue-50 dark:bg-blue-500/10",    ic: "text-blue-600"    },
-            { label: "Today Volume",        value: fmtRWF(todayVol),               icon: "bx bx-transfer-alt",      bg: "bg-green-50 dark:bg-green-500/10",  ic: "text-green-600"   },
-            { label: "Week Volume",         value: fmtRWF(weekVol),                icon: "bx bx-bar-chart-alt-2",   bg: "bg-purple-50 dark:bg-purple-500/10",ic: "text-purple-600"  },
-            { label: "Today Failed",        value: String(todayFailed.length),     icon: "bx bx-error-circle",      bg: "bg-red-50 dark:bg-red-500/10",      ic: "text-red-600"     },
+            { label: `${rangeMeta.shortLabel} Transactions`, value: String(rangeTx.length), icon: "bx bx-receipt", bg: "bg-blue-50 dark:bg-blue-500/10", ic: "text-blue-600" },
+            { label: `${rangeMeta.shortLabel} Volume`, value: fmtRWF(todayVol), icon: "bx bx-transfer-alt", bg: "bg-green-50 dark:bg-green-500/10", ic: "text-green-600" },
+            { label: "Completed", value: String(todayCompleted.length), icon: "bx bx-bar-chart-alt-2", bg: "bg-purple-50 dark:bg-purple-500/10", ic: "text-purple-600" },
+            { label: "Failed", value: String(todayFailed.length), icon: "bx bx-error-circle", bg: "bg-red-50 dark:bg-red-500/10", ic: "text-red-600" },
           ].map(k => (
             <div key={k.label} className={`${k.bg} rounded-2xl p-4 flex items-center gap-3`}>
               <div className={`w-9 h-9 rounded-xl bg-white/70 dark:bg-white/10 flex items-center justify-center ${k.ic}`}>
@@ -182,6 +204,36 @@ const AgentWorkspace: FC = () => {
                 onClick={() => navigate(`${base}agent/transactions`)}
                 className="text-xs text-indigo-600 hover:underline"
               >View all</button>
+            </div>
+            <div className="flex flex-wrap gap-2 mb-3">
+              <select
+                value={txTypeFilter}
+                onChange={(event) => setTxTypeFilter(event.target.value as typeof txTypeFilter)}
+                className="text-xs border border-gray-200 dark:border-defaultborder/20 rounded-lg px-2 py-1 bg-white dark:bg-bodybg2 text-gray-700 dark:text-white/80"
+              >
+                <option value="all">All Types</option>
+                <option value="cash_in">Customer Deposit</option>
+                <option value="cash_out">Customer Withdrawal</option>
+                <option value="float_purchase">Float Purchase</option>
+                <option value="float_loan">Float Loan</option>
+                <option value="float_distribution">Float Received</option>
+              </select>
+              <select
+                value={txStatusFilter}
+                onChange={(event) => setTxStatusFilter(event.target.value as typeof txStatusFilter)}
+                className="text-xs border border-gray-200 dark:border-defaultborder/20 rounded-lg px-2 py-1 bg-white dark:bg-bodybg2 text-gray-700 dark:text-white/80"
+              >
+                <option value="all">All Status</option>
+                <option value="completed">Completed</option>
+                <option value="pending">Pending</option>
+                <option value="failed">Failed</option>
+              </select>
+              <input
+                value={txSearch}
+                onChange={(event) => setTxSearch(event.target.value)}
+                placeholder="Search id or note"
+                className="text-xs border border-gray-200 dark:border-defaultborder/20 rounded-lg px-2 py-1 bg-white dark:bg-bodybg2 text-gray-700 dark:text-white/80 flex-1 min-w-[140px]"
+              />
             </div>
             {recentTx.length === 0 ? (
               <div className="flex flex-col items-center py-8 text-gray-400">

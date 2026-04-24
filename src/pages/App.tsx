@@ -11,6 +11,7 @@ import "preline/preline";
 import { IStaticMethods } from "preline/preline";
 import { AuthProvider } from "../components/common/contextapi";
 import { DemoProvider } from "../store/demoStore";
+import { AdminDateRangeProvider } from "../container/admin/admin-date-range";
 
 declare global {
   interface Window {
@@ -50,6 +51,7 @@ const App = () => {
     <Fragment>
     <AuthProvider>
       <DemoProvider>
+        <AdminDateRangeProvider>
             <div style={{display: `${lateLoad ? 'block' : 'none'}`}}>
                     <Switcher/>
                   <div className='page bg-gray-50 dark:bg-bodybg min-h-screen'>
@@ -64,6 +66,7 @@ const App = () => {
                   </div>
                   <Backtotop/>
             </div>
+        </AdminDateRangeProvider>
       </DemoProvider>
         </AuthProvider>
     </Fragment>

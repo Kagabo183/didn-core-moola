@@ -75,14 +75,6 @@ const Login: FC = ({ ThemeChanger }: any) => {
                   Agent Network Management Platform
                 </p>
               </div>
-              <div className="grid grid-cols-3 gap-4 mt-8">
-                {[["27+","Agents"],["3","Territories"],["RWF 3M+","Daily Volume"]].map(([val,lbl])=>(
-                  <div key={lbl} className="bg-white/10 backdrop-blur-sm rounded-xl p-3 border border-white/20">
-                    <p className="text-xl font-bold">{val}</p>
-                    <p className="text-xs text-white/70 mt-0.5">{lbl}</p>
-                  </div>
-                ))}
-              </div>
             </div>
           </div>
         </div>

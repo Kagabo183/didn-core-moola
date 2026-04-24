@@ -1,23 +1,45 @@
-import { FC, Fragment, useState } from "react";
+import { FC, Fragment, useMemo } from "react";
 import ReactApexChart from "react-apexcharts";
 import { Link } from "react-router-dom";
 import Pageheader from "../../components/common/page-header/pageheader";
 import { getRowNumber, TABLE_NO_CELL_CLASS, TABLE_NO_HEADER_CLASS } from "../../lib/tableNumbering";
+import { AdminDateRangeBar, filterByAdminRange, getRangeMeta, useAdminDateRange } from "../admin/admin-date-range";
 
 const fmt = (n: number) => `RWF ${n.toLocaleString()}`;
 
-// ─── Today stats ──────────────────────────────────────────────────────────────
-const TODAY = [
-  { label: "Cash-In Today",      value: fmt(45000), icon: "bx bx-trending-up",    bg: "bg-emerald-50 dark:bg-emerald-900/20", ic: "text-emerald-600", border: "border-emerald-100 dark:border-emerald-800", trend: "+12%", up: true  },
-  { label: "Cash-Out Today",     value: fmt(28000), icon: "bx bx-trending-down",   bg: "bg-orange-50 dark:bg-orange-900/20",   ic: "text-orange-600",  border: "border-orange-100 dark:border-orange-800",   trend: "+3%",  up: true  },
-  { label: "Total Transactions", value: "14",       icon: "bx bx-receipt",         bg: "bg-blue-50 dark:bg-blue-900/20",       ic: "text-blue-600",    border: "border-blue-100 dark:border-blue-800",       trend: "+5",   up: true  },
-  { label: "Failed Transactions",value: "1",        icon: "bx bx-error-circle",    bg: "bg-red-50 dark:bg-red-900/20",         ic: "text-red-500",     border: "border-red-100 dark:border-red-800",         trend: "-2",   up: true  },
-];
-
-// ─── Weekly trend data ────────────────────────────────────────────────────────
+// ─── Seed data ────────────────────────────────────────────────────────────────
 const DAYS   = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 const CASH_IN  = [32000, 41000, 29000, 55000, 48000, 62000, 45000];
 const CASH_OUT = [18000, 22000, 15000, 31000, 28000, 37000, 28000];
+const TX_COUNT = [8, 11, 7, 15, 13, 18, 14];
+
+interface DailyAnalyticsPoint {
+  date: string;
+  cashIn: number;
+  cashOut: number;
+  txCount: number;
+  failedCount: number;
+}
+
+const DAILY_POINTS: DailyAnalyticsPoint[] = Array.from({ length: 35 }, (_, i) => {
+  const now = new Date();
+  const date = new Date(now);
+  const daysAgo = 34 - i;
+  date.setDate(now.getDate() - daysAgo);
+  const pattern = i % 7;
+  const cashIn = Math.max(8_000, CASH_IN[pattern] + ((i % 5) - 2) * 1_500);
+  const cashOut = Math.max(5_000, CASH_OUT[pattern] + ((i % 4) - 1) * 1_200);
+  const txCount = Math.max(1, TX_COUNT[pattern] + ((i % 6) - 2));
+  const failedCount = Math.max(0, Math.round(txCount * 0.08) + ((i % 3) === 0 ? 1 : 0));
+
+  return {
+    date: date.toISOString(),
+    cashIn,
+    cashOut,
+    txCount,
+    failedCount,
+  };
+});
 
 const weeklyChartOptions: ApexCharts.ApexOptions = {
   chart: { type: "area", toolbar: { show: false }, sparkline: { enabled: false } },
@@ -32,11 +54,6 @@ const weeklyChartOptions: ApexCharts.ApexOptions = {
   tooltip: { y: { formatter: (v) => fmt(v) } },
 };
 
-const weeklyChartSeries = [
-  { name: "Cash-In",  data: CASH_IN  },
-  { name: "Cash-Out", data: CASH_OUT },
-];
-
 // ─── Volume bar chart ─────────────────────────────────────────────────────────
 const volBarOptions: ApexCharts.ApexOptions = {
   chart: { type: "bar", toolbar: { show: false } },
@@ -48,10 +65,6 @@ const volBarOptions: ApexCharts.ApexOptions = {
   colors: ["#6366F1"],
   tooltip: { y: { formatter: (v) => `${v} transactions` } },
 };
-
-const volBarSeries = [
-  { name: "Transactions", data: [8, 11, 7, 15, 13, 18, 14] },
-];
 
 // ─── Smart insights ───────────────────────────────────────────────────────────
 const INSIGHTS = [
@@ -82,10 +95,38 @@ const INSIGHTS = [
   },
 ];
 
-type Range = "today" | "week" | "month";
-
 const AgentAnalytics: FC = () => {
-  const [range, setRange] = useState<Range>("week");
+  const { selectedRange } = useAdminDateRange();
+  const rangeMeta = getRangeMeta(selectedRange);
+
+  const scoped = useMemo(
+    () => filterByAdminRange(DAILY_POINTS, selectedRange, (point) => point.date),
+    [selectedRange],
+  );
+  const view = useMemo(() => scoped.slice(-7), [scoped]);
+
+  const labels = view.map((point) =>
+    new Date(point.date).toLocaleDateString("en", { weekday: "short" }),
+  );
+
+  const weeklySeries = [
+    { name: "Cash-In", data: view.map((point) => point.cashIn) },
+    { name: "Cash-Out", data: view.map((point) => point.cashOut) },
+  ];
+
+  const volumeSeries = [{ name: "Transactions", data: view.map((point) => point.txCount) }];
+
+  const chartCashIn = scoped.reduce((sum, point) => sum + point.cashIn, 0);
+  const chartCashOut = scoped.reduce((sum, point) => sum + point.cashOut, 0);
+  const chartTx = scoped.reduce((sum, point) => sum + point.txCount, 0);
+  const chartFailed = scoped.reduce((sum, point) => sum + point.failedCount, 0);
+
+  const stats = [
+    { label: `${rangeMeta.shortLabel} Cash-In`, value: fmt(chartCashIn), icon: "bx bx-trending-up", bg: "bg-emerald-50 dark:bg-emerald-900/20", ic: "text-emerald-600", border: "border-emerald-100 dark:border-emerald-800" },
+    { label: `${rangeMeta.shortLabel} Cash-Out`, value: fmt(chartCashOut), icon: "bx bx-trending-down", bg: "bg-orange-50 dark:bg-orange-900/20", ic: "text-orange-600", border: "border-orange-100 dark:border-orange-800" },
+    { label: `${rangeMeta.shortLabel} Transactions`, value: chartTx.toLocaleString(), icon: "bx bx-receipt", bg: "bg-blue-50 dark:bg-blue-900/20", ic: "text-blue-600", border: "border-blue-100 dark:border-blue-800" },
+    { label: `${rangeMeta.shortLabel} Failed`, value: chartFailed.toLocaleString(), icon: "bx bx-error-circle", bg: "bg-red-50 dark:bg-red-900/20", ic: "text-red-500", border: "border-red-100 dark:border-red-800" },
+  ];
 
   return (
     <Fragment>
@@ -93,34 +134,16 @@ const AgentAnalytics: FC = () => {
 
       <div className="space-y-5">
 
-        {/* ── Range selector ── */}
-        <div className="flex items-center gap-2">
-          {(["today", "week", "month"] as Range[]).map(r => (
-            <button
-              key={r}
-              onClick={() => setRange(r)}
-              className={`px-4 py-1.5 rounded-xl text-sm font-semibold transition ${
-                range === r
-                  ? "bg-blue-600 text-white shadow-sm"
-                  : "bg-white dark:bg-zinc-900 border border-gray-200 dark:border-zinc-700 text-gray-600 dark:text-zinc-300 hover:bg-gray-50 dark:hover:bg-zinc-800"
-              }`}
-            >
-              {r === "today" ? "Today" : r === "week" ? "This Week" : "This Month"}
-            </button>
-          ))}
-        </div>
+        <AdminDateRangeBar description="Apply one shared date range across analytics cards, charts, and daily breakdown." />
 
         {/* ── Today KPI cards ── */}
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-          {TODAY.map(s => (
+          {stats.map(s => (
             <div key={s.label} className={`${s.bg} border ${s.border} rounded-[14px] p-4`}>
               <div className="flex items-start justify-between mb-3">
                 <div className={`w-9 h-9 rounded-xl bg-white/60 dark:bg-white/10 flex items-center justify-center ${s.ic}`}>
                   <i className={`${s.icon} text-lg`}></i>
                 </div>
-                <span className={`text-[11px] font-semibold px-2 py-0.5 rounded-full ${s.up ? "bg-green-100 text-green-600" : "bg-red-100 text-red-500"}`}>
-                  {s.up ? "▲" : "▼"} {s.trend}
-                </span>
               </div>
               <p className="text-xl font-extrabold text-gray-900 dark:text-white leading-tight">{s.value}</p>
               <p className="text-xs text-gray-500 dark:text-zinc-400 mt-0.5">{s.label}</p>
@@ -133,12 +156,12 @@ const AgentAnalytics: FC = () => {
           <div className="flex items-center justify-between mb-4">
             <div>
               <h2 className="text-sm font-bold text-gray-800 dark:text-white">Weekly Cash Flow</h2>
-              <p className="text-xs text-gray-400 dark:text-zinc-500 mt-0.5">Cash-in vs Cash-out this week</p>
+              <p className="text-xs text-gray-400 dark:text-zinc-500 mt-0.5">Cash-in vs Cash-out for {rangeMeta.label.toLowerCase()}</p>
             </div>
           </div>
           <ReactApexChart
-            options={weeklyChartOptions}
-            series={weeklyChartSeries}
+            options={{ ...weeklyChartOptions, xaxis: { ...(weeklyChartOptions.xaxis ?? {}), categories: labels } }}
+            series={weeklySeries}
             type="area"
             height={220}
           />
@@ -148,11 +171,11 @@ const AgentAnalytics: FC = () => {
         <div className="bg-white dark:bg-zinc-900 rounded-[14px] border border-gray-100 dark:border-zinc-700 shadow-sm p-5">
           <div className="mb-4">
             <h2 className="text-sm font-bold text-gray-800 dark:text-white">Transaction Volume</h2>
-            <p className="text-xs text-gray-400 dark:text-zinc-500 mt-0.5">Number of transactions per day</p>
+            <p className="text-xs text-gray-400 dark:text-zinc-500 mt-0.5">Number of transactions for {rangeMeta.label.toLowerCase()}</p>
           </div>
           <ReactApexChart
-            options={volBarOptions}
-            series={volBarSeries}
+            options={{ ...volBarOptions, xaxis: { ...(volBarOptions.xaxis ?? {}), categories: labels } }}
+            series={volumeSeries}
             type="bar"
             height={200}
           />
@@ -174,15 +197,17 @@ const AgentAnalytics: FC = () => {
                 </tr>
               </thead>
               <tbody className="divide-y divide-gray-50 dark:divide-zinc-800">
-                {DAYS.map((day, i) => (
-                  <tr key={day} className="hover:bg-gray-50 dark:hover:bg-zinc-800/50 transition">
-                    <td className={TABLE_NO_CELL_CLASS}>{getRowNumber(i, 1, DAYS.length || 1)}</td>
-                    <td className="px-4 py-3 font-semibold text-gray-700 dark:text-zinc-300">{day}</td>
-                    <td className="px-4 py-3 text-emerald-600 font-medium">{fmt(CASH_IN[i])}</td>
-                    <td className="px-4 py-3 text-orange-600 font-medium">{fmt(CASH_OUT[i])}</td>
-                    <td className="px-4 py-3 text-gray-600 dark:text-zinc-400">{volBarSeries[0].data[i]}</td>
-                    <td className={`px-4 py-3 font-bold ${(CASH_IN[i] - CASH_OUT[i]) >= 0 ? "text-emerald-600" : "text-red-500"}`}>
-                      {fmt(CASH_IN[i] - CASH_OUT[i])}
+                {view.map((point, i) => (
+                  <tr key={point.date} className="hover:bg-gray-50 dark:hover:bg-zinc-800/50 transition">
+                    <td className={TABLE_NO_CELL_CLASS}>{getRowNumber(i, 1, view.length || 1)}</td>
+                    <td className="px-4 py-3 font-semibold text-gray-700 dark:text-zinc-300">
+                      {new Date(point.date).toLocaleDateString("en", { weekday: "short" })}
+                    </td>
+                    <td className="px-4 py-3 text-emerald-600 font-medium">{fmt(point.cashIn)}</td>
+                    <td className="px-4 py-3 text-orange-600 font-medium">{fmt(point.cashOut)}</td>
+                    <td className="px-4 py-3 text-gray-600 dark:text-zinc-400">{point.txCount}</td>
+                    <td className={`px-4 py-3 font-bold ${(point.cashIn - point.cashOut) >= 0 ? "text-emerald-600" : "text-red-500"}`}>
+                      {fmt(point.cashIn - point.cashOut)}
                     </td>
                   </tr>
                 ))}

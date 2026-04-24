@@ -1,7 +1,9 @@
-import { FC, Fragment, useState } from "react";
+import { FC, Fragment, useMemo, useState } from "react";
 import ReactApexChart from "react-apexcharts";
 import Pageheader from "../../components/common/page-header/pageheader";
 import { getRowNumber, TABLE_NO_CELL_CLASS, TABLE_NO_HEADER_CLASS } from "../../lib/tableNumbering";
+import TablePagination from "../../components/common/table-pagination";
+import { AdminDateRangeBar, filterByAdminRange, useAdminDateRange } from "../../container/admin/admin-date-range";
 
 const fmt     = (n: number) => `RWF ${n.toLocaleString()}`;
 const fmtDate = (s: string) => s;
@@ -27,7 +29,6 @@ const DEMO_COMMISSIONS: CommissionRow[] = [
   { id:"TXN-2I8D", date:"Apr 18, 2026", type:"cash-out", txnAmount:25000, rate:0.8, earned:200,  status:"paid"    },
 ];
 
-const WEEKLY_EARNINGS = [620, 890, 540, 1100, 960, 1340, 1050];
 const DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
 const earningsChartOptions: ApexCharts.ApexOptions = {
@@ -42,17 +43,55 @@ const earningsChartOptions: ApexCharts.ApexOptions = {
   tooltip: { y: { formatter: (v) => fmt(v) } },
 };
 
-const earningsSeries = [{ name: "Earnings", data: WEEKLY_EARNINGS }];
-
 type Range = "week" | "month" | "all";
 
-const AgentEarnings: FC = () => {
-  const [range, setRange] = useState<Range>("week");
+const PAGE_SIZE = 10;
 
-  const totalEarned   = DEMO_COMMISSIONS.filter(c => c.status === "paid").reduce((s, c) => s + c.earned, 0);
-  const pendingPayout = DEMO_COMMISSIONS.filter(c => c.status === "pending").reduce((s, c) => s + c.earned, 0);
-  const weeklyTotal   = WEEKLY_EARNINGS.reduce((s, v) => s + v, 0);
-  const bestDay       = DAYS[WEEKLY_EARNINGS.indexOf(Math.max(...WEEKLY_EARNINGS))];
+const AgentEarnings: FC = () => {
+  const [range, setRange]               = useState<Range>("week");
+  const { selectedRange }               = useAdminDateRange();
+  const [typeFilter,   setTypeFilter]   = useState<"all" | "cash-in" | "cash-out">("all");
+  const [statusFilter, setStatusFilter] = useState<"all" | "paid" | "pending">("all");
+  const [search,       setSearch]       = useState("");
+  const [page,         setPage]         = useState(1);
+
+  const rangeFiltered = filterByAdminRange(DEMO_COMMISSIONS, selectedRange, c => new Date(c.date).toISOString());
+  const filtered = rangeFiltered.filter(c => {
+    const matchType   = typeFilter === "all" || c.type === typeFilter;
+    const matchStatus = statusFilter === "all" || c.status === statusFilter;
+    const matchSearch = search === "" || c.id.toLowerCase().includes(search.toLowerCase());
+    return matchType && matchStatus && matchSearch;
+  });
+  const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
+  const safePage   = Math.min(page, totalPages);
+  const paged      = filtered.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE);
+
+  const totalEarned   = rangeFiltered.filter(c => c.status === "paid").reduce((s, c) => s + c.earned, 0);
+  const pendingPayout = rangeFiltered.filter(c => c.status === "pending").reduce((s, c) => s + c.earned, 0);
+  const rangeTotal    = rangeFiltered.reduce((s, c) => s + c.earned, 0);
+
+  const chartRows = useMemo(() => {
+    const grouped = new Map<string, number>();
+    rangeFiltered.forEach((commission) => {
+      const key = new Date(commission.date).toDateString();
+      grouped.set(key, (grouped.get(key) ?? 0) + commission.earned);
+    });
+
+    return Array.from(grouped.entries())
+      .map(([dateLabel, earned]) => ({
+        date: new Date(dateLabel),
+        earned,
+      }))
+      .sort((a, b) => a.date.getTime() - b.date.getTime())
+      .slice(-7);
+  }, [rangeFiltered]);
+
+  const chartCategories = chartRows.map((row) => row.date.toLocaleDateString("en", { weekday: "short" }));
+  const chartData = chartRows.map((row) => row.earned);
+  const earningsSeries = [{ name: "Earnings", data: chartData }];
+  const bestDay = chartRows.length > 0
+    ? chartRows.reduce((max, row) => (row.earned > max.earned ? row : max), chartRows[0])
+    : null;
 
   return (
     <Fragment>
@@ -60,12 +99,15 @@ const AgentEarnings: FC = () => {
 
       <div className="space-y-5">
 
-        {/* ── Summary cards ── */}
+  {/* ── Date Range Filter ── */}
+  <AdminDateRangeBar description="Filter your earnings and commission breakdown by date range." />
+
+  {/* ── Summary cards ── */}
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
           {[
-            { label: "Total Earned (This Week)",  value: fmt(weeklyTotal),   icon: "bx bx-wallet",         bg: "bg-indigo-50 dark:bg-indigo-900/20",  ic: "text-indigo-600", border: "border-indigo-100 dark:border-indigo-800" },
+            { label: "Total Earned (Selected Range)", value: fmt(rangeTotal),    icon: "bx bx-wallet",         bg: "bg-indigo-50 dark:bg-indigo-900/20",  ic: "text-indigo-600", border: "border-indigo-100 dark:border-indigo-800" },
             { label: "Pending Payout",            value: fmt(pendingPayout), icon: "bx bx-time-five",      bg: "bg-amber-50 dark:bg-amber-900/20",    ic: "text-amber-600",  border: "border-amber-100 dark:border-amber-800"   },
-            { label: "Paid This Week",            value: fmt(totalEarned),   icon: "bx bx-check-circle",   bg: "bg-green-50 dark:bg-green-900/20",    ic: "text-green-600",  border: "border-green-100 dark:border-green-800"   },
+            { label: "Paid (Selected Range)",     value: fmt(totalEarned),   icon: "bx bx-check-circle",   bg: "bg-green-50 dark:bg-green-900/20",    ic: "text-green-600",  border: "border-green-100 dark:border-green-800"   },
           ].map(s => (
             <div key={s.label} className={`${s.bg} border ${s.border} rounded-[14px] p-5`}>
               <div className="flex items-start justify-between mb-3">
@@ -86,7 +128,7 @@ const AgentEarnings: FC = () => {
             <div className="flex items-center justify-between mb-4">
               <div>
                 <h2 className="text-sm font-bold text-gray-800 dark:text-white">Weekly Earnings</h2>
-                <p className="text-xs text-gray-400 dark:text-zinc-500 mt-0.5">Daily commission earned this week</p>
+                <p className="text-xs text-gray-400 dark:text-zinc-500 mt-0.5">Daily commission earned in the selected date range</p>
               </div>
               <div className="flex gap-1.5">
                 {(["week","month","all"] as Range[]).map(r => (
@@ -102,14 +144,25 @@ const AgentEarnings: FC = () => {
                 ))}
               </div>
             </div>
-            <ReactApexChart options={earningsChartOptions} series={earningsSeries} type="bar" height={200} />
+            <ReactApexChart
+              options={{
+                ...earningsChartOptions,
+                xaxis: {
+                  ...(earningsChartOptions.xaxis ?? {}),
+                  categories: chartCategories.length > 0 ? chartCategories : DAYS,
+                },
+              }}
+              series={earningsSeries}
+              type="bar"
+              height={200}
+            />
           </div>
 
           <div className="space-y-4">
             <div className="bg-indigo-50 dark:bg-indigo-900/20 border border-indigo-100 dark:border-indigo-800 rounded-[14px] p-5 text-center">
               <p className="text-xs font-semibold text-indigo-600 dark:text-indigo-400 uppercase tracking-wider mb-1">Best Day</p>
-              <p className="text-4xl font-extrabold text-indigo-700 dark:text-indigo-300">{bestDay}</p>
-              <p className="text-sm text-indigo-500 dark:text-indigo-400 mt-1">{fmt(Math.max(...WEEKLY_EARNINGS))} earned</p>
+              <p className="text-4xl font-extrabold text-indigo-700 dark:text-indigo-300">{bestDay ? bestDay.date.toLocaleDateString("en", { weekday: "short" }) : "-"}</p>
+              <p className="text-sm text-indigo-500 dark:text-indigo-400 mt-1">{bestDay ? fmt(bestDay.earned) : fmt(0)} earned</p>
             </div>
             <div className="bg-white dark:bg-zinc-900 border border-gray-100 dark:border-zinc-700 rounded-[14px] p-5">
               <p className="text-xs font-semibold text-gray-500 dark:text-zinc-400 uppercase tracking-wider mb-3">Commission Rates</p>
@@ -130,8 +183,44 @@ const AgentEarnings: FC = () => {
         {/* ── Commission detail table ── */}
         <div className="bg-white dark:bg-zinc-900 rounded-[14px] border border-gray-100 dark:border-zinc-700 shadow-sm overflow-hidden">
           <div className="px-5 py-4 border-b border-gray-100 dark:border-zinc-700 flex items-center justify-between">
-            <h2 className="text-sm font-bold text-gray-800 dark:text-white">Commission Breakdown</h2>
-            <span className="text-xs text-gray-400">Per transaction</span>
+            <div className="flex items-center justify-between mb-3">
+              <h2 className="text-sm font-bold text-gray-800 dark:text-white">Commission Breakdown</h2>
+              <span className="text-xs text-gray-400">Per transaction</span>
+            </div>
+            <div className="flex flex-wrap gap-2 items-center justify-between">
+              <div className="flex gap-1.5 flex-wrap">
+                {(["all", "cash-in", "cash-out"] as ("all" | "cash-in" | "cash-out")[]).map(t => (
+                  <button
+                    key={t}
+                    onClick={() => { setTypeFilter(t); setPage(1); }}
+                    className={`px-3 py-1.5 rounded-[8px] text-xs font-semibold transition capitalize ${
+                      typeFilter === t ? "bg-indigo-600 text-white" : "bg-gray-100 dark:bg-zinc-800 text-gray-600 dark:text-zinc-400 hover:bg-gray-200"
+                    }`}
+                  >
+                    {t === "all" ? "All Types" : t === "cash-in" ? "Deposit" : "Withdrawal"}
+                  </button>
+                ))}
+                <span className="text-gray-300 dark:text-zinc-600 self-center">|</span>
+                {(["all", "paid", "pending"] as ("all" | "paid" | "pending")[]).map(s => (
+                  <button
+                    key={s}
+                    onClick={() => { setStatusFilter(s); setPage(1); }}
+                    className={`px-3 py-1.5 rounded-[8px] text-xs font-semibold transition capitalize ${
+                      statusFilter === s ? "bg-indigo-600 text-white" : "bg-gray-100 dark:bg-zinc-800 text-gray-600 dark:text-zinc-400 hover:bg-gray-200"
+                    }`}
+                  >
+                    {s === "all" ? "All Status" : s}
+                  </button>
+                ))}
+              </div>
+              <input
+                type="text"
+                placeholder="Search transaction ID…"
+                value={search}
+                onChange={e => { setSearch(e.target.value); setPage(1); }}
+                className="border border-gray-200 dark:border-zinc-700 rounded-xl px-3 py-1.5 text-xs w-44 focus:ring-2 focus:ring-indigo-400 focus:outline-none bg-white dark:bg-zinc-800 text-gray-700 dark:text-zinc-200"
+              />
+            </div>
           </div>
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
@@ -144,9 +233,11 @@ const AgentEarnings: FC = () => {
                 </tr>
               </thead>
               <tbody className="divide-y divide-gray-50 dark:divide-zinc-800">
-                {DEMO_COMMISSIONS.map((c, index) => (
+                {paged.length === 0 ? (
+                  <tr><td colSpan={8}><div className="text-center py-12 text-gray-400"><i className="bx bx-inbox text-4xl mb-2 block"></i><p className="text-sm">No records found</p></div></td></tr>
+                ) : paged.map((c, index) => (
                   <tr key={c.id} className="hover:bg-gray-50 dark:hover:bg-zinc-800/50 transition">
-                    <td className={TABLE_NO_CELL_CLASS}>{getRowNumber(index, 1, DEMO_COMMISSIONS.length || 1)}</td>
+                    <td className={TABLE_NO_CELL_CLASS}>{getRowNumber(index, safePage, PAGE_SIZE)}</td>
                     <td className="px-4 py-3 text-gray-500 dark:text-zinc-400 whitespace-nowrap text-xs">{fmtDate(c.date)}</td>
                     <td className="px-4 py-3 font-mono text-xs text-gray-400 whitespace-nowrap">{c.id}</td>
                     <td className="px-4 py-3">
@@ -175,13 +266,21 @@ const AgentEarnings: FC = () => {
                 <tr className="bg-gray-50 dark:bg-zinc-800 border-t border-gray-100 dark:border-zinc-700">
                   <td colSpan={6} className="px-4 py-3 text-xs font-bold text-gray-600 dark:text-zinc-300 uppercase">Total (this period)</td>
                   <td className="px-4 py-3 font-extrabold text-indigo-700 dark:text-indigo-300">
-                    {fmt(DEMO_COMMISSIONS.reduce((s, c) => s + c.earned, 0))}
+                    {fmt(filtered.reduce((s, c) => s + c.earned, 0))}
                   </td>
                   <td></td>
                 </tr>
               </tfoot>
             </table>
           </div>
+          <TablePagination
+            page={safePage}
+            totalPages={totalPages}
+            totalItems={filtered.length}
+            pageSize={PAGE_SIZE}
+            onChange={setPage}
+            itemLabel="transactions"
+          />
         </div>
 
         {/* ── Payout info ── */}

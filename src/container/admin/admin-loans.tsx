@@ -4,6 +4,8 @@ import { useDemoStore, fmtRWF } from "../../store/demoStore";
 import { getRowNumber, TABLE_NO_CELL_CLASS, TABLE_NO_HEADER_CLASS } from "../../lib/tableNumbering";
 import jsPDF from "jspdf";
 import * as XLSX from "xlsx";
+import { AdminDateRangeBar, filterByAdminRange, useAdminDateRange } from "./admin-date-range";
+import TablePagination from "../../components/common/table-pagination";
 
 interface Loan {
   id:        string;
@@ -36,12 +38,21 @@ const STATUS_BADGE: Record<string, string> = {
   overdue:  "bg-orange-100 text-orange-700",
 };
 
+const PAGE_SIZE = 8;
+
 const AdminLoans: FC = () => {
   const { state } = useDemoStore();
+  const { selectedRange } = useAdminDateRange();
   const { agents, sectors } = state;
 
   const [loans,  setLoans]  = useState<Loan[]>(INITIAL_LOANS);
   const [filter, setFilter] = useState<"all" | Loan["status"]>("all");
+  const [search, setSearch] = useState("");
+  const [page, setPage] = useState(1);
+  const scopedLoans = useMemo(
+    () => filterByAdminRange(loans, selectedRange, (loan) => loan.appliedAt),
+    [loans, selectedRange],
+  );
 
   const update = (id: string, status: "approved" | "rejected") =>
     setLoans(prev => prev.map(l => l.id === id ? { ...l, status } : l));
@@ -49,11 +60,16 @@ const AdminLoans: FC = () => {
   const markRepaid = (id: string) =>
     setLoans(prev => prev.map(l => l.id === id ? { ...l, status: "repaid", repaidAmt: l.amount } : l));
 
-  const visible    = loans.filter(l => filter === "all" || l.status === filter);
-  const pending    = loans.filter(l => l.status === "pending");
-  const approved   = loans.filter(l => l.status === "approved" || l.status === "overdue");
-  const overdue    = loans.filter(l => l.status === "overdue");
-  const repaid     = loans.filter(l => l.status === "repaid");
+  const visible    = scopedLoans.filter(l =>
+    (filter === "all" || l.status === filter) &&
+    (!search || l.id.toLowerCase().includes(search.toLowerCase()) || l.agentName.toLowerCase().includes(search.toLowerCase()) || l.purpose.toLowerCase().includes(search.toLowerCase())),
+  );
+  const totalPages = Math.max(1, Math.ceil(visible.length / PAGE_SIZE));
+  const paged = visible.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
+  const pending    = scopedLoans.filter(l => l.status === "pending");
+  const approved   = scopedLoans.filter(l => l.status === "approved" || l.status === "overdue");
+  const overdue    = scopedLoans.filter(l => l.status === "overdue");
+  const repaid     = scopedLoans.filter(l => l.status === "repaid");
   const outstanding = approved.reduce((s,l) => s+l.amount, 0);
   const overdueAmt  = overdue.reduce((s,l) => s+l.amount, 0);
   const repaidTotal = repaid.reduce((s,l) => s+(l.repaidAmt??0), 0);
@@ -61,12 +77,12 @@ const AdminLoans: FC = () => {
   /* by purpose breakdown */
   const byPurpose = useMemo(() => {
     const m: Record<string,{count:number,vol:number}> = {};
-    loans.forEach(l=>{
+    scopedLoans.forEach(l=>{
       if(!m[l.purpose]) m[l.purpose]={count:0,vol:0};
       m[l.purpose].count++; m[l.purpose].vol+=l.amount;
     });
     return Object.entries(m).map(([p,d])=>({purpose:p,...d})).sort((a,b)=>b.vol-a.vol);
-  },[loans]);
+  },[scopedLoans]);
 
   const exportPDF = () => {
     const doc = new jsPDF();
@@ -78,7 +94,7 @@ const AdminLoans: FC = () => {
     let y = 64;
     doc.setFontSize(12); doc.text("Loans", 14, y); y+=8;
     doc.setFontSize(8);
-    loans.forEach(l=>{
+    scopedLoans.forEach(l=>{
       doc.text(`${l.id}  ${l.agentName}  ${fmtRWF(l.amount)}  ${l.status}  Due: ${l.dueDate}`, 14, y); y+=6;
       if(y>270){doc.addPage();y=20;}
     });
@@ -86,7 +102,7 @@ const AdminLoans: FC = () => {
   };
 
   const exportExcel = () => {
-    const rows = loans.map(l=>({
+    const rows = scopedLoans.map(l=>({
       "ID":l.id,"Agent":l.agentName,"AgentID":l.agentId,
       "Amount (RWF)":l.amount,"Purpose":l.purpose,
       "Applied":l.appliedAt,"Due":l.dueDate,"Status":l.status,
@@ -102,6 +118,7 @@ const AdminLoans: FC = () => {
       <Pageheader currentpage="Loan Management" activepage="Finance" mainpage="Loans" />
 
       <div className="space-y-5">
+        <AdminDateRangeBar description="Use the shared admin range to review loan applications and repayment activity." />
 
         {/* KPIs */}
         <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
@@ -175,6 +192,16 @@ const AdminLoans: FC = () => {
           </div>
         </div>
 
+        <div className="relative">
+          <i className="bx bx-search absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 text-lg"></i>
+          <input
+            value={search}
+            onChange={(event) => { setSearch(event.target.value); setPage(1); }}
+            placeholder="Search by loan ID, agent, or purpose..."
+            className="w-full pl-10 pr-4 py-2.5 rounded-xl border border-gray-200 dark:border-defaultborder/10 bg-white dark:bg-bodybg2 text-sm text-gray-800 dark:text-white"
+          />
+        </div>
+
         {/* Table */}
         <div className="bg-white dark:bg-bodybg2 rounded-2xl shadow-sm border border-gray-100 dark:border-defaultborder/10 overflow-hidden">
           <div className="overflow-x-auto">
@@ -190,12 +217,12 @@ const AdminLoans: FC = () => {
               <tbody className="divide-y divide-gray-50 dark:divide-defaultborder/5">
                 {visible.length === 0 ? (
                   <tr><td colSpan={10} className="text-center py-12 text-gray-400 text-sm">No loans in this category</td></tr>
-                ) : visible.map((l,index) => {
+                ) : paged.map((l,index) => {
                   const ag = agents.find(a=>a.id===l.agentId);
                   const sec = ag ? sectors.find(s=>s.id===ag.sectorId) : null;
                   return (
                     <tr key={l.id} className="hover:bg-gray-50 dark:hover:bg-bodybg transition">
-                      <td className={TABLE_NO_CELL_CLASS}>{getRowNumber(index,1,visible.length||1)}</td>
+                      <td className={TABLE_NO_CELL_CLASS}>{getRowNumber(index,page,PAGE_SIZE)}</td>
                       <td className="px-4 py-3 font-mono text-xs text-gray-400">{l.id}</td>
                       <td className="px-4 py-3">
                         <p className="font-medium text-gray-900 dark:text-white whitespace-nowrap">{l.agentName}</p>
@@ -229,6 +256,15 @@ const AdminLoans: FC = () => {
             </table>
           </div>
         </div>
+
+        <TablePagination
+          page={page}
+          totalPages={totalPages}
+          totalItems={visible.length}
+          pageSize={PAGE_SIZE}
+          onChange={setPage}
+          itemLabel="loans"
+        />
       </div>
     </Fragment>
   );

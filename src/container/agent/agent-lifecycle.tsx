@@ -12,6 +12,8 @@ import { useNavigate } from "react-router-dom";
 import Pageheader from "../../components/common/page-header/pageheader";
 import { useDemoStore } from "../../store/demoStore";
 import { getRowNumber, TABLE_NO_CELL_CLASS, TABLE_NO_HEADER_CLASS } from "../../lib/tableNumbering";
+import TablePagination from "../../components/common/table-pagination";
+import { AdminDateRangeBar } from "../../container/admin/admin-date-range";
 
 type LifecycleTab = "all" | "onboarding" | "active" | "dormant" | "suspended" | "deactivated";
 type AgentType    = "master" | "sub" | "corporate";
@@ -76,6 +78,8 @@ const AgentLifecycle: FC = () => {
   const [selectedAgent, setSelectedAgent] = useState<AgentRow | null>(null);
   const [form, setForm] = useState({ name: "", phone: "", type: "sub", email: "" });
   const [toast, setToast] = useState<string | null>(null);
+  const [page, setPage]   = useState(1);
+  const PAGE_SIZE          = 20;
 
   const showToast = (msg: string) => {
     setToast(msg);
@@ -99,6 +103,10 @@ const AgentLifecycle: FC = () => {
       a.phone.includes(search);
     return matchTab && matchSearch;
   });
+
+  const totalPages = Math.max(1, Math.ceil(visible.length / PAGE_SIZE));
+  const safePage   = Math.min(page, totalPages);
+  const paged      = visible.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE);
 
   const handleStatusChange = (agentId: string, newStatus: string) => {
     updateAgentStatus(agentId, newStatus as any);
@@ -132,7 +140,8 @@ const AgentLifecycle: FC = () => {
 
       <div className="space-y-5">
 
-        {/* ── KPI stat cards ── */}
+        {/* ── Date Range Filter ── */}
+        <AdminDateRangeBar description="Filter and view coordinator / agent lifecycle data using the shared date range." />
         <div className="grid grid-cols-2 sm:grid-cols-5 gap-4">
           {([
             { key: "onboarding",  label: "Onboarding",  iconBg: "bg-blue-100 text-blue-600",   icon: "bx bx-user-plus",    trend: "+2", up: true  },
@@ -405,7 +414,7 @@ const AgentLifecycle: FC = () => {
                     </td>
                   </tr>
                 ) : (
-                  visible.map((agent, idx) => (
+                  paged.map((agent, idx) => (
                     <tr
                       key={agent.id}
                       className={`hover:bg-blue-50 dark:hover:bg-zinc-800/50 cursor-pointer transition ${
@@ -413,7 +422,7 @@ const AgentLifecycle: FC = () => {
                       }`}
                       onClick={() => setSelectedAgent(agent)}
                     >
-                      <td className={`${TABLE_NO_CELL_CLASS} px-4`}>{getRowNumber(idx, 1, visible.length || 1)}</td>
+                      <td className={`${TABLE_NO_CELL_CLASS} px-4`}>{getRowNumber(idx, safePage, PAGE_SIZE)}</td>
                       <td className="px-4 py-3 text-xs font-mono text-gray-500 whitespace-nowrap">{agent.id}</td>
                       <td className="px-4 py-3 text-sm font-medium text-gray-800 dark:text-zinc-200 whitespace-nowrap">{agent.name}</td>
                       <td className="px-4 py-3 text-xs text-gray-500 whitespace-nowrap">{agent.phone}</td>
@@ -448,6 +457,14 @@ const AgentLifecycle: FC = () => {
             <span>Showing {visible.length} of {DEMO_AGENTS.length} agents</span>
             <span>GET /api/v1/agent</span>
           </div>
+          <TablePagination
+            page={safePage}
+            totalPages={totalPages}
+            totalItems={visible.length}
+            pageSize={PAGE_SIZE}
+            onChange={setPage}
+            itemLabel="agents"
+          />
         </div>
       </div>
     </Fragment>

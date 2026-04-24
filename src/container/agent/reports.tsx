@@ -4,12 +4,14 @@
  * Data from demoStore — real agents, transactions, float.
  */
 import { FC, Fragment, useMemo, useState } from "react";
+import TablePagination from "../../components/common/table-pagination";
 import Pageheader from "../../components/common/page-header/pageheader";
 import { useAuth } from "../../components/common/contextapi";
 import { useDemoStore, fmtRWF, fmtK } from "../../store/demoStore";
 import { getRowNumber, TABLE_NO_CELL_CLASS, TABLE_NO_HEADER_CLASS } from "../../lib/tableNumbering";
 import jsPDF from "jspdf";
 import * as XLSX from "xlsx";
+import { AdminDateRangeBar, filterByAdminRange, getRangeMeta, useAdminDateRange } from "../admin/admin-date-range";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -29,8 +31,6 @@ const TX_TYPE_COLOR: Record<string, string> = {
   float_distribution: "bg-purple-100 text-purple-700",
 };
 
-type Period = "today" | "week" | "month";
-
 // ─── Component ────────────────────────────────────────────────────────────────
 
 const Reports: FC = () => {
@@ -39,12 +39,11 @@ const Reports: FC = () => {
 
   const {
     state,
-    getTodayTx, getWeekTx, getMonthTx,
     getAgentsBySector, getAgentsByTerritory,
     getNetworkFloatTotal,
   } = useDemoStore();
-
-  const [period, setPeriod] = useState<Period>("week");
+  const { selectedRange } = useAdminDateRange();
+  const rangeMeta = getRangeMeta(selectedRange);
 
   // ── Role-scoped agent pool ───────────────────────────────────────────────
   const scopedAgents = useMemo(() => {
@@ -56,7 +55,10 @@ const Reports: FC = () => {
   const agentIds = new Set(scopedAgents.map(a => a.id));
 
   // ── Period transactions ──────────────────────────────────────────────────
-  const allTx = period === "today" ? getTodayTx() : period === "week" ? getWeekTx() : getMonthTx();
+  const allTx = useMemo(
+    () => filterByAdminRange(state.transactions, selectedRange, (transaction) => transaction.date),
+    [selectedRange, state.transactions],
+  );
   const scopedTx = allTx.filter(t => agentIds.has(t.agentId));
 
   const completedTx = scopedTx.filter(t => t.status === "completed");
@@ -91,6 +93,13 @@ const Reports: FC = () => {
   const lowFloat   = scopedAgents.filter(a => a.floatBalance < 20000);
   const activeCount= scopedAgents.filter(a => a.status === "active").length;
 
+  const FLOAT_PAGE_SIZE  = 20;
+  const [floatPage, setFloatPage] = useState(1);
+  const sortedAgents     = [...scopedAgents].sort((a, b) => b.floatBalance - a.floatBalance);
+  const floatTotalPages  = Math.max(1, Math.ceil(sortedAgents.length / FLOAT_PAGE_SIZE));
+  const safeFloatPage    = Math.min(floatPage, floatTotalPages);
+  const pagedFloatAgents = sortedAgents.slice((safeFloatPage - 1) * FLOAT_PAGE_SIZE, safeFloatPage * FLOAT_PAGE_SIZE);
+
   // ── Territory breakdown (for wide roles) ────────────────────────────────
   const isWide = role === "finance" || role === "super_admin" || role === "agent_network_manager";
   const terBreakdown = isWide ? state.territories.map(ter => {
@@ -104,7 +113,7 @@ const Reports: FC = () => {
     const doc = new jsPDF();
     const pw  = doc.internal.pageSize.getWidth();
     const now = new Date().toLocaleString();
-    const periodLabel = period === "today" ? "Today" : period === "week" ? "This Week" : "This Month";
+    const periodLabel = rangeMeta.label;
 
     doc.setFillColor(99, 102, 241);
     doc.rect(0, 0, pw, 38, "F");
@@ -147,7 +156,7 @@ const Reports: FC = () => {
       y += 6;
     });
 
-    doc.save(`report-${period}-${new Date().toISOString().split("T")[0]}.pdf`);
+    doc.save(`report-${selectedRange}-${new Date().toISOString().split("T")[0]}.pdf`);
   };
 
   // ── Export Excel ─────────────────────────────────────────────────────────
@@ -155,7 +164,7 @@ const Reports: FC = () => {
     const wb = XLSX.utils.book_new();
 
     const summaryRows = [
-      { "Metric": "Period",            "Value": period },
+      { "Metric": "Period",            "Value": rangeMeta.shortLabel },
       { "Metric": "Total Transactions","Value": scopedTx.length },
       { "Metric": "Completed",         "Value": completedTx.length },
       { "Metric": "Failed",            "Value": failedTx.length },
@@ -194,7 +203,7 @@ const Reports: FC = () => {
     XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(summaryRows), "Summary");
     XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(txRows),      "Transactions");
     XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(agentRows),   "Agents");
-    XLSX.writeFile(wb, `report-${period}-${new Date().toISOString().split("T")[0]}.xlsx`);
+    XLSX.writeFile(wb, `report-${selectedRange}-${new Date().toISOString().split("T")[0]}.xlsx`);
   };
 
   return (
@@ -202,17 +211,13 @@ const Reports: FC = () => {
       <Pageheader currentpage="Reports" activepage="Network" mainpage="Reports" />
 
       <div className="space-y-5">
+        <AdminDateRangeBar description="Keep reports synchronized to the shared dashboard range across all role pages." />
 
         {/* Period Selector + Export */}
         <div className="bg-white dark:bg-bodybg2 rounded-xl border border-gray-100 dark:border-defaultborder/10 p-4 shadow-sm flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2">
             <span className="text-sm font-semibold text-gray-600 dark:text-white/70">Period:</span>
-            {(["today", "week", "month"] as Period[]).map(p => (
-              <button key={p} onClick={() => setPeriod(p)}
-                className={`px-4 py-1.5 rounded-lg text-sm font-semibold capitalize transition ${period === p ? "bg-indigo-600 text-white" : "bg-gray-100 text-gray-600 dark:bg-bodybg dark:text-white/60 hover:bg-gray-200"}`}>
-                {p === "today" ? "Today" : p === "week" ? "This Week" : "This Month"}
-              </button>
-            ))}
+            <span className="px-4 py-1.5 rounded-lg text-sm font-semibold bg-indigo-600 text-white">{rangeMeta.label}</span>
           </div>
           <div className="flex gap-2">
             <button onClick={exportPDF}
@@ -251,7 +256,7 @@ const Reports: FC = () => {
           {/* Top Agents */}
           <div className="bg-white dark:bg-bodybg2 rounded-xl border border-gray-100 dark:border-defaultborder/10 p-5 shadow-sm">
             <h3 className="font-semibold text-gray-800 dark:text-white mb-1">Top Agents by Volume</h3>
-            <p className="text-xs text-gray-400 mb-4">{period === "today" ? "Today" : period === "week" ? "This Week" : "This Month"} · completed transactions</p>
+            <p className="text-xs text-gray-400 mb-4">{rangeMeta.label} · completed transactions</p>
             {topAgents.length === 0 ? (
               <p className="text-sm text-gray-400 py-4 text-center">No transactions in this period.</p>
             ) : (
@@ -284,7 +289,7 @@ const Reports: FC = () => {
           {/* Type Breakdown */}
           <div className="bg-white dark:bg-bodybg2 rounded-xl border border-gray-100 dark:border-defaultborder/10 p-5 shadow-sm">
             <h3 className="font-semibold text-gray-800 dark:text-white mb-1">Volume by Transaction Type</h3>
-            <p className="text-xs text-gray-400 mb-4">Completed only · {period === "today" ? "Today" : period === "week" ? "This Week" : "This Month"}</p>
+            <p className="text-xs text-gray-400 mb-4">Completed only · {rangeMeta.label}</p>
             {typeBreakdown.length === 0 ? (
               <p className="text-sm text-gray-400 py-4 text-center">No data in this period.</p>
             ) : (
@@ -372,13 +377,13 @@ const Reports: FC = () => {
                 </tr>
               </thead>
               <tbody className="divide-y divide-gray-50 dark:divide-defaultborder/5">
-                {[...scopedAgents].sort((a, b) => b.floatBalance - a.floatBalance).slice(0, 15).map((a, i) => {
+                {pagedFloatAgents.map((a, i) => {
                   const sec = state.sectors.find(s => s.id === a.sectorId);
                   const ter = state.territories.find(t => t.id === a.territoryId);
                   const isLow = a.floatBalance < 20000;
                   return (
                     <tr key={a.id} className="hover:bg-gray-50 dark:hover:bg-bodybg">
-                      <td className={TABLE_NO_CELL_CLASS}>{getRowNumber(i)}</td>
+                      <td className={TABLE_NO_CELL_CLASS}>{getRowNumber(i, safeFloatPage, FLOAT_PAGE_SIZE)}</td>
                       <td className="px-4 py-2.5 font-medium text-gray-800 dark:text-white">{a.name}</td>
                       <td className="px-4 py-2.5 text-xs text-gray-500">{sec?.name ?? a.sectorId}</td>
                       {isWide && <td className="px-4 py-2.5 text-xs text-gray-500">{ter?.name ?? a.territoryId}</td>}
@@ -397,6 +402,14 @@ const Reports: FC = () => {
               </tbody>
             </table>
           </div>
+          <TablePagination
+            page={safeFloatPage}
+            totalPages={floatTotalPages}
+            totalItems={sortedAgents.length}
+            pageSize={FLOAT_PAGE_SIZE}
+            onChange={setFloatPage}
+            itemLabel="agents"
+          />
         </div>
 
       </div>

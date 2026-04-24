@@ -4,26 +4,31 @@ import { useDemoStore, fmtRWF } from "../../store/demoStore";
 import { getRowNumber, TABLE_NO_CELL_CLASS, TABLE_NO_HEADER_CLASS } from "../../lib/tableNumbering";
 import jsPDF from "jspdf";
 import * as XLSX from "xlsx";
-
-type Period = "today" | "week" | "month";
+import { AdminDateRangeBar, filterByAdminRange, getRangeMeta, useAdminDateRange } from "./admin-date-range";
+import TablePagination from "../../components/common/table-pagination";
 
 const TX_TYPE_LABEL: Record<string, string> = {
   cash_in:"Cash In", cash_out:"Cash Out", float_purchase:"Float Purchase",
   float_loan:"Float Loan", float_distribution:"Distribution",
 };
 
+const TOP_AGENTS_PAGE_SIZE = 6;
+const TX_PAGE_SIZE = 12;
+
 const AdminReports: FC = () => {
-  const { state, getTodayTx, getWeekTx, getMonthTx, getNetworkFloatTotal } = useDemoStore();
+  const { state } = useDemoStore();
+  const { selectedRange } = useAdminDateRange();
   const { agents, sectors, territories, transactions } = state;
-
-  const [period, setPeriod] = useState<Period>("week");
   const [terFlt, setTerFlt] = useState("all");
-
-  const allTodayTx = getTodayTx();
-  const allWeekTx  = getWeekTx();
-  const allMonthTx = getMonthTx();
-
-  const periodTx = period === "today" ? allTodayTx : period === "week" ? allWeekTx : allMonthTx;
+  const [topAgentsSearch, setTopAgentsSearch] = useState("");
+  const [txSearch, setTxSearch] = useState("");
+  const [topAgentsPage, setTopAgentsPage] = useState(1);
+  const [txPage, setTxPage] = useState(1);
+  const rangeMeta = getRangeMeta(selectedRange);
+  const periodTx = useMemo(
+    () => filterByAdminRange(transactions, selectedRange, (transaction) => transaction.date),
+    [transactions, selectedRange],
+  );
   const filtered  = terFlt === "all" ? periodTx : periodTx.filter(t=>t.territoryId===terFlt);
 
   const completed = filtered.filter(t=>t.status==="completed");
@@ -32,7 +37,10 @@ const AdminReports: FC = () => {
   const volume    = completed.reduce((s,t)=>s+t.amount,0);
   const cashIn    = completed.filter(t=>t.type==="cash_in").reduce((s,t)=>s+t.amount,0);
   const cashOut   = completed.filter(t=>t.type==="cash_out").reduce((s,t)=>s+t.amount,0);
-  const floatTotal= getNetworkFloatTotal();
+  const floatTotal= useMemo(() => {
+    const agentIds = new Set(filtered.map((transaction) => transaction.agentId));
+    return agents.filter((agent) => agentIds.has(agent.id)).reduce((sum, agent) => sum + agent.floatBalance, 0);
+  }, [agents, filtered]);
   const successPct= filtered.length ? Math.round(completed.length/filtered.length*100) : 0;
 
   /* top 10 agents in period */
@@ -48,6 +56,38 @@ const AdminReports: FC = () => {
       .sort((a,b)=>b.vol-a.vol)
       .slice(0,10);
   }, [completed]);
+  const filteredTopAgents = useMemo(() => {
+    const term = topAgentsSearch.trim().toLowerCase();
+    if (!term) return topAgents;
+    return topAgents.filter((agent) => {
+      const sourceAgent = agents.find((item) => item.id === agent.id);
+      const sectorName = sourceAgent ? sectors.find((sector) => sector.id === sourceAgent.sectorId)?.name ?? "" : "";
+      return (
+        agent.id.toLowerCase().includes(term) ||
+        agent.name.toLowerCase().includes(term) ||
+        sectorName.toLowerCase().includes(term)
+      );
+    });
+  }, [agents, sectors, topAgents, topAgentsSearch]);
+  const topAgentsTotalPages = Math.max(1, Math.ceil(filteredTopAgents.length / TOP_AGENTS_PAGE_SIZE));
+  const pagedTopAgents = filteredTopAgents.slice((topAgentsPage - 1) * TOP_AGENTS_PAGE_SIZE, topAgentsPage * TOP_AGENTS_PAGE_SIZE);
+
+  const filteredTransactions = useMemo(() => {
+    const term = txSearch.trim().toLowerCase();
+    if (!term) return filtered;
+    return filtered.filter((transaction) => {
+      const sectorName = sectors.find((sector) => sector.id === transaction.sectorId)?.name ?? "";
+      return (
+        transaction.id.toLowerCase().includes(term) ||
+        transaction.agentName.toLowerCase().includes(term) ||
+        sectorName.toLowerCase().includes(term) ||
+        (TX_TYPE_LABEL[transaction.type] ?? transaction.type).toLowerCase().includes(term) ||
+        transaction.status.toLowerCase().includes(term)
+      );
+    });
+  }, [filtered, sectors, txSearch]);
+  const txTotalPages = Math.max(1, Math.ceil(filteredTransactions.length / TX_PAGE_SIZE));
+  const pagedTransactions = filteredTransactions.slice((txPage - 1) * TX_PAGE_SIZE, txPage * TX_PAGE_SIZE);
 
   /* volume by type */
   const typeBreakdown = useMemo(() => {
@@ -57,7 +97,7 @@ const AdminReports: FC = () => {
   }, [completed]);
 
   /* daily volume for bar chart (7 or 30 days) */
-  const days = period === "today" ? 1 : period === "week" ? 7 : 30;
+  const days = selectedRange === "daily" ? 1 : selectedRange === "weekly" ? 7 : selectedRange === "monthly" ? 30 : selectedRange === "quarterly" ? 90 : 365;
   const dailyBars = useMemo(() => {
     const buckets: Record<string,number> = {};
     for (let i = days-1; i >= 0; i--) {
@@ -88,7 +128,7 @@ const AdminReports: FC = () => {
     const doc = new jsPDF();
     doc.setFontSize(16); doc.text("DDIN Network — System Report", 14, 20);
     doc.setFontSize(10);
-    doc.text(`Period: ${period} | Territory: ${terFlt === "all" ? "All" : territories.find(t=>t.id===terFlt)?.name}`, 14, 30);
+    doc.text(`Period: ${rangeMeta.shortLabel} | Territory: ${terFlt === "all" ? "All" : territories.find(t=>t.id===terFlt)?.name}`, 14, 30);
     doc.text(`Generated: ${new Date().toLocaleString()}`, 14, 38);
     doc.setFontSize(12); doc.text("Summary", 14, 52);
     doc.setFontSize(9);
@@ -102,7 +142,7 @@ const AdminReports: FC = () => {
       doc.text(`${a.id}  ${a.name}  ${fmtRWF(a.vol)}  ${a.count} txns`, 14, y); y+=6;
       if(y>270){doc.addPage();y=20;}
     });
-    doc.save(`system-report-${period}.pdf`);
+    doc.save(`system-report-${selectedRange}.pdf`);
   };
 
   const exportExcel = () => {
@@ -124,7 +164,7 @@ const AdminReports: FC = () => {
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb,XLSX.utils.json_to_sheet(txRows),"Transactions");
     XLSX.utils.book_append_sheet(wb,XLSX.utils.json_to_sheet(agentRows),"Agents");
-    XLSX.writeFile(wb,`system-report-${period}.xlsx`);
+    XLSX.writeFile(wb,`system-report-${selectedRange}.xlsx`);
   };
 
   return (
@@ -132,17 +172,13 @@ const AdminReports: FC = () => {
       <Pageheader currentpage="Reports" activepage="Finance" mainpage="System Reports" />
 
       <div className="space-y-5">
+        <AdminDateRangeBar description="Keep system reports aligned with the same admin date range used across the dashboard." />
 
         {/* Controls */}
         <div className="bg-white dark:bg-bodybg2 rounded-2xl border border-gray-100 dark:border-defaultborder/10 p-4 shadow-sm flex flex-wrap items-center gap-3">
           <span className="text-sm font-semibold text-gray-700 dark:text-white">Period:</span>
-          {(["today","week","month"] as Period[]).map(p => (
-            <button key={p} onClick={()=>setPeriod(p)}
-              className={`px-4 py-1.5 rounded-lg text-sm font-semibold capitalize transition ${period===p?"bg-indigo-600 text-white":"bg-gray-100 text-gray-600 dark:bg-bodybg dark:text-white/60 hover:bg-gray-200"}`}>
-              {p==="today"?"Today":p==="week"?"This Week":"This Month"}
-            </button>
-          ))}
-          <select value={terFlt} onChange={e=>setTerFlt(e.target.value)}
+          <span className="px-4 py-1.5 rounded-lg text-sm font-semibold bg-indigo-600 text-white">{rangeMeta.label}</span>
+          <select value={terFlt} onChange={e=>{setTerFlt(e.target.value);setTopAgentsPage(1);setTxPage(1);}}
             className="ml-2 px-3 py-1.5 rounded-lg border border-gray-200 dark:border-defaultborder/10 bg-white dark:bg-bodybg text-sm text-gray-700 dark:text-white outline-none">
             <option value="all">All Territories</option>
             {territories.map(t=><option key={t.id} value={t.id}>{t.name}</option>)}
@@ -205,7 +241,7 @@ const AdminReports: FC = () => {
                     style={{height:`${Math.max((d.vol/maxBar)*100,2)}%`,minHeight:"3px"}}
                     title={fmtRWF(d.vol)}
                   />
-                  {days <= 10 && <span className="text-xs text-gray-400">{d.day}</span>}
+                  {(days <= 10 || selectedRange === "yearly") && <span className="text-xs text-gray-400">{d.day}</span>}
                 </div>
               ))}
             </div>
@@ -263,7 +299,18 @@ const AdminReports: FC = () => {
 
         {/* Top agents table */}
         <div className="bg-white dark:bg-bodybg2 rounded-2xl border border-gray-100 dark:border-defaultborder/10 p-5 shadow-sm">
-          <h3 className="font-semibold text-sm text-gray-800 dark:text-white mb-4">Top Agents by Volume</h3>
+          <div className="flex items-center justify-between gap-3 mb-4">
+            <h3 className="font-semibold text-sm text-gray-800 dark:text-white">Top Agents by Volume</h3>
+            <div className="relative w-full max-w-xs">
+              <i className="bx bx-search absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 text-lg"></i>
+              <input
+                value={topAgentsSearch}
+                onChange={(event) => { setTopAgentsSearch(event.target.value); setTopAgentsPage(1); }}
+                placeholder="Search ID, name, or sector..."
+                className="w-full pl-9 pr-3 py-2 rounded-xl border border-gray-200 dark:border-defaultborder/10 bg-white dark:bg-bodybg2 text-xs text-gray-800 dark:text-white"
+              />
+            </div>
+          </div>
           <div className="overflow-x-auto">
             <table className="w-full text-sm">
               <thead>
@@ -275,12 +322,12 @@ const AdminReports: FC = () => {
                 </tr>
               </thead>
               <tbody>
-                {topAgents.map((a,index) => {
+                {pagedTopAgents.map((a,index) => {
                   const ag = agents.find(ag=>ag.id===a.id);
                   const sec = ag ? sectors.find(s=>s.id===ag.sectorId) : null;
                   return (
                     <tr key={a.id} className="border-b border-gray-50 dark:border-defaultborder/5 hover:bg-gray-50 dark:hover:bg-bodybg">
-                      <td className={TABLE_NO_CELL_CLASS}>{getRowNumber(index,1,topAgents.length||1)}</td>
+                      <td className={TABLE_NO_CELL_CLASS}>{getRowNumber(index,topAgentsPage,TOP_AGENTS_PAGE_SIZE)}</td>
                       <td className="py-3">
                         <p className="font-medium text-gray-800 dark:text-white">{a.name}</p>
                         <p className="text-xs text-gray-400 font-mono">{a.id}</p>
@@ -295,14 +342,36 @@ const AdminReports: FC = () => {
                     </tr>
                   );
                 })}
+                {filteredTopAgents.length===0&&(
+                  <tr><td colSpan={7} className="py-10 text-center text-gray-400 text-sm">No agents match your search.</td></tr>
+                )}
               </tbody>
             </table>
           </div>
+          <TablePagination
+            page={topAgentsPage}
+            totalPages={topAgentsTotalPages}
+            totalItems={filteredTopAgents.length}
+            pageSize={TOP_AGENTS_PAGE_SIZE}
+            onChange={setTopAgentsPage}
+            itemLabel="top agents"
+          />
         </div>
 
         {/* Recent transactions */}
         <div className="bg-white dark:bg-bodybg2 rounded-2xl border border-gray-100 dark:border-defaultborder/10 p-5 shadow-sm overflow-x-auto">
-          <h3 className="font-semibold text-sm text-gray-800 dark:text-white mb-4">All Transactions</h3>
+          <div className="flex items-center justify-between gap-3 mb-4">
+            <h3 className="font-semibold text-sm text-gray-800 dark:text-white">All Transactions</h3>
+            <div className="relative w-full max-w-xs">
+              <i className="bx bx-search absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 text-lg"></i>
+              <input
+                value={txSearch}
+                onChange={(event) => { setTxSearch(event.target.value); setTxPage(1); }}
+                placeholder="Search ID, agent, type, status..."
+                className="w-full pl-9 pr-3 py-2 rounded-xl border border-gray-200 dark:border-defaultborder/10 bg-white dark:bg-bodybg2 text-xs text-gray-800 dark:text-white"
+              />
+            </div>
+          </div>
           <table className="w-full text-sm">
             <thead>
               <tr className="border-b border-gray-100 dark:border-defaultborder/10">
@@ -313,12 +382,12 @@ const AdminReports: FC = () => {
               </tr>
             </thead>
             <tbody>
-              {filtered.slice(0,50).map((tx,index)=>{
+              {pagedTransactions.map((tx,index)=>{
                 const sec = sectors.find(s=>s.id===tx.sectorId);
                 const sc: Record<string,string> = { completed:"text-green-600 bg-green-50", pending:"text-yellow-600 bg-yellow-50", failed:"text-red-600 bg-red-50" };
                 return (
                   <tr key={tx.id} className="border-b border-gray-50 dark:border-defaultborder/5 hover:bg-gray-50 dark:hover:bg-bodybg">
-                    <td className={TABLE_NO_CELL_CLASS}>{getRowNumber(index,1,Math.min(filtered.length,50)||1)}</td>
+                    <td className={TABLE_NO_CELL_CLASS}>{getRowNumber(index,txPage,TX_PAGE_SIZE)}</td>
                     <td className="py-2.5 font-mono text-xs text-gray-400">{tx.id}</td>
                     <td className="py-2.5 font-medium text-gray-800 dark:text-white">{tx.agentName}</td>
                     <td className="py-2.5 text-xs text-gray-500">{sec?.name??"—"}</td>
@@ -333,11 +402,19 @@ const AdminReports: FC = () => {
                   </tr>
                 );
               })}
-              {filtered.length===0&&(
+              {filteredTransactions.length===0&&(
                 <tr><td colSpan={8} className="py-10 text-center text-gray-400 text-sm">No transactions for this period.</td></tr>
               )}
             </tbody>
           </table>
+          <TablePagination
+            page={txPage}
+            totalPages={txTotalPages}
+            totalItems={filteredTransactions.length}
+            pageSize={TX_PAGE_SIZE}
+            onChange={setTxPage}
+            itemLabel="transactions"
+          />
         </div>
 
       </div>

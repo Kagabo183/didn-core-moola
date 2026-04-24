@@ -20,6 +20,8 @@ import { useAuth, UserRole } from "../../components/common/contextapi";
 import { useDemoStore, fmtRWF } from "../../store/demoStore";
 import { getRowNumber, TABLE_NO_CELL_CLASS, TABLE_NO_HEADER_CLASS } from "../../lib/tableNumbering";
 import axios from "axios";
+import { useLocation } from "react-router-dom";
+import { AdminDateRangeBar, filterByAdminRange, useAdminDateRange } from "../admin/admin-date-range";
 
 // ─── Role capability matrix ──────────────────────────────────────────────────
 
@@ -112,6 +114,9 @@ const QuickAmounts: FC<{ current: number; onSelect: (v: number) => void; amounts
 
 const FloatManagement: FC = () => {
   const { user } = useAuth();
+  const location = useLocation();
+  const isAdminFloatPage = location.pathname.includes("/admin/float");
+  const { selectedRange } = useAdminDateRange();
   const role = (user?.role ?? "agent") as UserRole;
   const caps = CAPS[role] ?? CAPS.agent;
 
@@ -343,29 +348,40 @@ const FloatManagement: FC = () => {
   // MONITOR
   // ══════════════════════════════════════════════════════════════════════════
 
+  const rangeTransactions = useMemo(
+    () => isAdminFloatPage ? filterByAdminRange(state.transactions, selectedRange, (transaction) => transaction.date) : state.transactions,
+    [isAdminFloatPage, selectedRange, state.transactions],
+  );
+
   const monitorAgents = useMemo(() => {
     if (role === "sector_champion")       return getAgentsBySector(user?.sectorId ?? "SEC-01");
     if (role === "territory_coordinator") return getAgentsByTerritory(user?.territoryId ?? "TER-01");
     return state.agents;
   }, [role, user, state, getAgentsBySector, getAgentsByTerritory]);
 
-  const lowFloat    = getLowFloatAgents(20000).filter(a => monitorAgents.some(m => m.id === a.id));
-  const totalFloat  = monitorAgents.reduce((s, a) => s + a.floatBalance, 0);
-  const activeCount = monitorAgents.filter(a => a.status === "active").length;
+  const scopedMonitorAgents = useMemo(() => {
+    if (!isAdminFloatPage) return monitorAgents;
+    const agentIds = new Set(rangeTransactions.map((transaction) => transaction.agentId));
+    return monitorAgents.filter((agent) => agentIds.has(agent.id));
+  }, [isAdminFloatPage, monitorAgents, rangeTransactions]);
+
+  const lowFloat    = getLowFloatAgents(20000).filter(a => scopedMonitorAgents.some(m => m.id === a.id));
+  const totalFloat  = scopedMonitorAgents.reduce((s, a) => s + a.floatBalance, 0);
+  const activeCount = scopedMonitorAgents.filter(a => a.status === "active").length;
 
   // ══════════════════════════════════════════════════════════════════════════
   // HISTORY
   // ══════════════════════════════════════════════════════════════════════════
 
   const historyTx = useMemo(() => {
-    let pool = state.transactions.filter(t =>
+    let pool = rangeTransactions.filter(t =>
       t.type === "float_purchase" || t.type === "float_distribution",
     );
     if (role === "agent")                 pool = pool.filter(t => t.agentId === myAgentRecord?.id);
     if (role === "sector_champion")       pool = pool.filter(t => t.sectorId === user?.sectorId);
     if (role === "territory_coordinator") pool = pool.filter(t => t.territoryId === user?.territoryId);
     return pool.slice(0, 50);
-  }, [state.transactions, role, user, myAgentRecord]);
+  }, [rangeTransactions, role, user, myAgentRecord]);
 
   // ── Visible tabs ──────────────────────────────────────────────────────────
   const visibleTabs: { key: FloatTab; label: string; icon: string }[] = [
@@ -383,6 +399,12 @@ const FloatManagement: FC = () => {
     <Fragment>
       <Pageheader currentpage="Float Management" activepage="Float" mainpage="Float Management" />
       <ToastBar toasts={toasts} dismiss={dismissToast} />
+
+      {isAdminFloatPage && (
+        <div className="mb-5">
+          <AdminDateRangeBar description="Keep the admin date range active while monitoring float balances and history." />
+        </div>
+      )}
 
       {showConfirm && selectedEntry && (
         <Confirm
@@ -408,9 +430,9 @@ const FloatManagement: FC = () => {
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
           {isFinanceOrAdmin ? (
             <div className="bg-gradient-to-br from-emerald-600 to-teal-700 rounded-xl p-5 text-white">
-              <p className="text-xs font-semibold text-white/70 uppercase tracking-wide">Trust Account</p>
-              <p className="text-3xl font-extrabold mt-1">{fmtRWF(TRUST_ACCOUNT.balance)}</p>
-              <p className="text-xs text-white/60 mt-1">{TRUST_ACCOUNT.bank} · {TRUST_ACCOUNT.number}</p>
+              <p className="text-xs font-semibold text-emerald-50 uppercase tracking-wide">Trust Account</p>
+              <p className="text-3xl font-extrabold mt-1 text-white">{fmtRWF(TRUST_ACCOUNT.balance)}</p>
+              <p className="text-xs text-emerald-100 mt-1 font-medium">{TRUST_ACCOUNT.bank} · {TRUST_ACCOUNT.number}</p>
             </div>
           ) : (
             <div className="bg-gradient-to-br from-indigo-600 to-purple-700 rounded-xl p-5 text-white">

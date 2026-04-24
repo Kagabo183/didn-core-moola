@@ -1,6 +1,8 @@
 import { FC, Fragment, useState, useMemo } from "react";
 import Pageheader from "../../components/common/page-header/pageheader";
 import { useDemoStore, fmtRWF } from "../../store/demoStore";
+import { AdminDateRangeBar, filterByAdminRange, useAdminDateRange } from "./admin-date-range";
+import TablePagination from "../../components/common/table-pagination";
 
 interface Alert {
   id:          string;
@@ -35,18 +37,32 @@ const STATUS_BADGE: Record<string, string> = {
   escalated:     "bg-purple-100 text-purple-700",
 };
 
+const PAGE_SIZE = 5;
+
 const AdminFraud: FC = () => {
   const { updateAgentStatus, state } = useDemoStore();
+  const { selectedRange } = useAdminDateRange();
   const { agents } = state;
 
   const [alerts,  setAlerts]  = useState<Alert[]>(INITIAL_ALERTS);
   const [filter,  setFilter]  = useState<"all" | Alert["status"]>("all");
+  const [search, setSearch] = useState("");
+  const [page, setPage] = useState(1);
   const [suspendConfirm, setSuspendConfirm] = useState<string|null>(null);
 
   const update = (id: string, status: Alert["status"]) =>
     setAlerts(prev => prev.map(a => a.id === id ? { ...a, status } : a));
 
-  const visible = alerts.filter(a => filter === "all" || a.status === filter);
+  const scopedAlerts = useMemo(
+    () => filterByAdminRange(alerts, selectedRange, (alert) => alert.detectedAt),
+    [alerts, selectedRange],
+  );
+  const visible = scopedAlerts.filter(a =>
+    (filter === "all" || a.status === filter) &&
+    (!search || a.id.toLowerCase().includes(search.toLowerCase()) || a.agentName.toLowerCase().includes(search.toLowerCase()) || a.description.toLowerCase().includes(search.toLowerCase())),
+  );
+  const totalPages = Math.max(1, Math.ceil(visible.length / PAGE_SIZE));
+  const paged = visible.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
 
   const handleSuspend = (agentId: string) => {
     updateAgentStatus(agentId, "suspended");
@@ -55,12 +71,12 @@ const AdminFraud: FC = () => {
   };
 
   /* analytics */
-  const highCount   = alerts.filter(a=>a.severity==="high").length;
-  const openCount   = alerts.filter(a=>a.status==="open").length;
-  const totalAmount = alerts.reduce((s,a)=>s+a.amount,0);
+  const highCount   = scopedAlerts.filter(a=>a.severity==="high").length;
+  const openCount   = scopedAlerts.filter(a=>a.status==="open").length;
+  const totalAmount = scopedAlerts.reduce((s,a)=>s+a.amount,0);
   const suspendedFromAlerts = useMemo(() =>
-    alerts.filter(a=>a.status==="escalated").map(a=>agents.find(ag=>ag.id===a.agentId)).filter(Boolean)
-  ,[alerts,agents]);
+    scopedAlerts.filter(a=>a.status==="escalated").map(a=>agents.find(ag=>ag.id===a.agentId)).filter(Boolean)
+  ,[scopedAlerts,agents]);
 
   return (
     <Fragment>
@@ -86,6 +102,7 @@ const AdminFraud: FC = () => {
       )}
 
       <div className="space-y-5">
+        <AdminDateRangeBar description="Keep fraud monitoring aligned with the same shared admin date window." />
 
         {/* Analytics strip */}
         <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
@@ -110,8 +127,8 @@ const AdminFraud: FC = () => {
           <h3 className="text-sm font-semibold text-gray-800 dark:text-white mb-4">Alert Severity Overview</h3>
           <div className="space-y-3">
             {(["high","medium","low"] as const).map(sev=>{
-              const count = alerts.filter(a=>a.severity===sev).length;
-              const pct   = alerts.length ? Math.round(count/alerts.length*100) : 0;
+              const count = scopedAlerts.filter(a=>a.severity===sev).length;
+              const pct   = scopedAlerts.length ? Math.round(count/scopedAlerts.length*100) : 0;
               const barC  = sev==="high"?"bg-red-500":sev==="medium"?"bg-yellow-400":"bg-blue-400";
               return (
                 <div key={sev}>
@@ -145,6 +162,16 @@ const AdminFraud: FC = () => {
           )}
         </div>
 
+        <div className="relative">
+          <i className="bx bx-search absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 text-lg"></i>
+          <input
+            value={search}
+            onChange={(event) => { setSearch(event.target.value); setPage(1); }}
+            placeholder="Search alert ID, agent, or description..."
+            className="w-full pl-10 pr-4 py-2.5 rounded-xl border border-gray-200 dark:border-defaultborder/10 bg-white dark:bg-bodybg2 text-sm text-gray-800 dark:text-white"
+          />
+        </div>
+
         {/* Alert cards */}
         <div className="space-y-3">
           {visible.length === 0 ? (
@@ -152,7 +179,7 @@ const AdminFraud: FC = () => {
               <i className="bx bx-shield-check text-5xl mb-3 text-green-400"></i>
               <p className="text-sm">No alerts in this category</p>
             </div>
-          ) : visible.map(a => {
+          ) : paged.map(a => {
             const agentData = agents.find(ag=>ag.id===a.agentId);
             const isSuspended = agentData?.status === "suspended";
             return (
@@ -191,6 +218,15 @@ const AdminFraud: FC = () => {
             );
           })}
         </div>
+
+        <TablePagination
+          page={page}
+          totalPages={totalPages}
+          totalItems={visible.length}
+          pageSize={PAGE_SIZE}
+          onChange={setPage}
+          itemLabel="fraud alerts"
+        />
 
         {/* Suspended agents from fraud */}
         {suspendedFromAlerts.length > 0 && (

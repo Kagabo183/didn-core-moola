@@ -1,5 +1,7 @@
 import { FC, Fragment, useState } from "react";
 import Pageheader from "../../components/common/page-header/pageheader";
+import { AdminDateRangeBar, filterByAdminRange, useAdminDateRange } from "./admin-date-range";
+import TablePagination from "../../components/common/table-pagination";
 
 interface KycEntry {
   id:        string;
@@ -35,19 +37,30 @@ const ROLE_DISPLAY: Record<string,string> = {
   finance:"Finance", agent_network_manager:"Network Manager", super_admin:"Super Admin",
 };
 
+const PAGE_SIZE = 6;
+
 const AdminKyc: FC = () => {
+  const { selectedRange } = useAdminDateRange();
   const [entries, setEntries] = useState<KycEntry[]>(INITIAL);
   const [filter,  setFilter]  = useState<"all" | "pending" | "approved" | "rejected">("pending");
+  const [search, setSearch] = useState("");
+  const [page, setPage] = useState(1);
   const [rejectNote, setRejectNote] = useState("");
   const [rejectId, setRejectId] = useState<string|null>(null);
 
   const update = (id: string, status: "approved" | "rejected", note?: string) =>
     setEntries(prev => prev.map(e => e.id === id ? { ...e, status, note } : e));
 
-  const pending  = entries.filter(e => e.status === "pending").length;
-  const approved = entries.filter(e => e.status === "approved").length;
-  const rejected = entries.filter(e => e.status === "rejected").length;
-  const visible  = entries.filter(e => filter === "all" || e.status === filter);
+  const scopedEntries = filterByAdminRange(entries, selectedRange, (entry) => entry.submitted);
+  const pending  = scopedEntries.filter(e => e.status === "pending").length;
+  const approved = scopedEntries.filter(e => e.status === "approved").length;
+  const rejected = scopedEntries.filter(e => e.status === "rejected").length;
+  const visible = scopedEntries.filter(e =>
+    (filter === "all" || e.status === filter) &&
+    (!search || e.name.toLowerCase().includes(search.toLowerCase()) || e.userId.toLowerCase().includes(search.toLowerCase()) || e.phone.includes(search)),
+  );
+  const totalPages = Math.max(1, Math.ceil(visible.length / PAGE_SIZE));
+  const paged = visible.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
 
   const handleReject = () => {
     if (rejectId) {
@@ -82,6 +95,7 @@ const AdminKyc: FC = () => {
       )}
 
       <div className="space-y-5">
+        <AdminDateRangeBar description="Use the shared admin range to review KYC submissions in the same period as the dashboard." />
 
         {/* Analytics */}
         <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
@@ -134,6 +148,16 @@ const AdminKyc: FC = () => {
           </div>
         </div>
 
+        <div className="relative">
+          <i className="bx bx-search absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 text-lg"></i>
+          <input
+            value={search}
+            onChange={(event) => { setSearch(event.target.value); setPage(1); }}
+            placeholder="Search by name, user ID, or phone..."
+            className="w-full pl-10 pr-4 py-2.5 rounded-xl border border-gray-200 dark:border-defaultborder/10 bg-white dark:bg-bodybg2 text-sm text-gray-800 dark:text-white"
+          />
+        </div>
+
         {/* Cards */}
         <div className="space-y-3">
           {visible.length === 0 ? (
@@ -141,7 +165,7 @@ const AdminKyc: FC = () => {
               <i className="bx bx-id-card text-5xl mb-3"></i>
               <p className="text-sm">No submissions in this category</p>
             </div>
-          ) : visible.map(e => (
+          ) : paged.map(e => (
             <div key={e.id} className="bg-white dark:bg-bodybg2 rounded-2xl shadow-sm border border-gray-100 dark:border-defaultborder/10 p-5">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                 <div className="flex items-start gap-4">
@@ -176,6 +200,15 @@ const AdminKyc: FC = () => {
             </div>
           ))}
         </div>
+
+        <TablePagination
+          page={page}
+          totalPages={totalPages}
+          totalItems={visible.length}
+          pageSize={PAGE_SIZE}
+          onChange={setPage}
+          itemLabel="KYC submissions"
+        />
       </div>
     </Fragment>
   );

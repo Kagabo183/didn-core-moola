@@ -1,0 +1,1 @@
+import{j as p}from"./index-CxqLwlPi.js";import{h as m}from"./react-apexcharts.esm-CvE529fC.js";const x=({chartOptions:o,chartSeries:r,height:s,width:t,type:e})=>p.jsx(m,{options:o,series:r,height:s,width:t,type:e});export{x as A};
