@@ -7,10 +7,10 @@
  *   POST /api/v1/agent
  *   PATCH /api/v1/agent/{agentId}/status
  */
-import { FC, Fragment, useState } from "react";
+import { FC, Fragment, useState, useMemo } from "react";
 import { useNavigate } from "react-router-dom";
 import Pageheader from "../../components/common/page-header/pageheader";
-import { useDemoStore } from "../../store/demoStore";
+import { useDemoStore, fmtRWF, AgentStatus } from "../../store/demoStore";
 import { getRowNumber, TABLE_NO_CELL_CLASS, TABLE_NO_HEADER_CLASS } from "../../lib/tableNumbering";
 import TablePagination from "../../components/common/table-pagination";
 import { AdminDateRangeBar } from "../../container/admin/admin-date-range";
@@ -31,14 +31,6 @@ interface AgentRow {
   email:      string;
 }
 
-const DEMO_AGENTS: AgentRow[] = [
-  { id:"AGT-0001", name:"Jean Bosco Niyonzima", phone:"+250 789 000 001", type:"master",    kycStatus:"verified", status:"active",     lastActive:"Today, 09:41",  subAgents:12, float:"RWF 84,500", email:"jbosco@example.com"   },
-  { id:"AGT-0002", name:"Marie Claire Uwase",   phone:"+250 789 000 002", type:"sub",       kycStatus:"verified", status:"active",     lastActive:"Today, 08:17",  subAgents:0,  float:"RWF 22,000", email:"mclaire@example.com"  },
-  { id:"AGT-0003", name:"Patrick Habimana",     phone:"+250 789 000 003", type:"master",    kycStatus:"pending",  status:"onboarding", lastActive:"—",             subAgents:0,  float:"—",          email:"phabimana@example.com"},
-  { id:"AGT-0004", name:"Solange Ingabire",     phone:"+250 789 000 004", type:"sub",       kycStatus:"verified", status:"dormant",    lastActive:"12 days ago",   subAgents:0,  float:"RWF 3,100",  email:"singabire@example.com"},
-  { id:"AGT-0005", name:"Eric Ndayishimiye",    phone:"+250 789 000 005", type:"corporate", kycStatus:"verified", status:"suspended",  lastActive:"3 days ago",    subAgents:5,  float:"RWF 0",      email:"endayi@example.com"   },
-  { id:"AGT-0006", name:"Diane Mukamana",       phone:"+250 789 000 006", type:"sub",       kycStatus:"expired",  status:"onboarding", lastActive:"—",             subAgents:0,  float:"—",          email:"dmukamana@example.com"},
-];
 
 const KYC_BADGE: Record<string, string> = {
   verified: "bg-green-100 text-green-700",
@@ -61,13 +53,6 @@ const TYPE_BADGE: Record<AgentType, string> = {
   corporate: "bg-indigo-100 text-indigo-700",
 };
 
-const STAGE_COUNTS = {
-  onboarding:  DEMO_AGENTS.filter(a => a.status === "onboarding").length,
-  active:      DEMO_AGENTS.filter(a => a.status === "active").length,
-  dormant:     DEMO_AGENTS.filter(a => a.status === "dormant").length,
-  suspended:   DEMO_AGENTS.filter(a => a.status === "suspended").length,
-  deactivated: DEMO_AGENTS.filter(a => a.status === "deactivated").length,
-};
 
 const AgentLifecycle: FC = () => {
   const navigate = useNavigate();
@@ -80,6 +65,28 @@ const AgentLifecycle: FC = () => {
   const [toast, setToast] = useState<string | null>(null);
   const [page, setPage]   = useState(1);
   const PAGE_SIZE          = 20;
+
+  const agentRows = useMemo<AgentRow[]>(() =>
+    state.agents.map(a => ({
+      id:         a.id,
+      name:       a.name,
+      phone:      a.phone,
+      type:       "sub" as AgentType,
+      kycStatus:  a.status === "inactive" ? "pending" : "verified",
+      status:     (a.status === "inactive" ? "dormant" : a.status) as LifecycleTab,
+      lastActive: a.lastActive,
+      subAgents:  0,
+      float:      fmtRWF(a.floatBalance),
+      email:      "",
+    })), [state.agents]);
+
+  const stageCounts = useMemo(() => ({
+    onboarding:  agentRows.filter(a => a.status === "onboarding").length,
+    active:      agentRows.filter(a => a.status === "active").length,
+    dormant:     agentRows.filter(a => a.status === "dormant").length,
+    suspended:   agentRows.filter(a => a.status === "suspended").length,
+    deactivated: agentRows.filter(a => a.status === "deactivated").length,
+  }), [agentRows]);
 
   const showToast = (msg: string) => {
     setToast(msg);
@@ -95,7 +102,7 @@ const AgentLifecycle: FC = () => {
     { key: "deactivated", label: "Deactivated" },
   ];
 
-  const visible = DEMO_AGENTS.filter((a) => {
+  const visible = agentRows.filter((a) => {
     const matchTab    = tab === "all" || a.status === tab;
     const matchSearch = search === "" ||
       a.name.toLowerCase().includes(search.toLowerCase()) ||
@@ -109,7 +116,10 @@ const AgentLifecycle: FC = () => {
   const paged      = visible.slice((safePage - 1) * PAGE_SIZE, safePage * PAGE_SIZE);
 
   const handleStatusChange = (agentId: string, newStatus: string) => {
-    updateAgentStatus(agentId, newStatus as any);
+    const storeStatus: AgentStatus =
+      newStatus === "active" ? "active" :
+      newStatus === "suspended" ? "suspended" : "inactive";
+    updateAgentStatus(agentId, storeStatus);
     showToast(`Agent ${agentId} status updated to ${newStatus}`);
     setSelectedAgent(null);
   };
@@ -149,7 +159,7 @@ const AgentLifecycle: FC = () => {
             { key: "dormant",     label: "Dormant",     iconBg: "bg-yellow-100 text-yellow-600",icon: "bx bx-moon",         trend: "+1", up: false },
             { key: "suspended",   label: "Suspended",   iconBg: "bg-orange-100 text-orange-600",icon: "bx bx-pause-circle", trend: "0",  up: true  },
             { key: "deactivated", label: "Deactivated", iconBg: "bg-red-100 text-red-600",      icon: "bx bx-x-circle",     trend: "0",  up: true  },
-          ] as { key: keyof typeof STAGE_COUNTS; label: string; iconBg: string; icon: string; trend: string; up: boolean }[]).map((s) => (
+          ] as { key: keyof typeof stageCounts; label: string; iconBg: string; icon: string; trend: string; up: boolean }[]).map((s) => (
             <button
               key={s.key}
               onClick={() => setTab(tab === s.key ? "all" : s.key)}
@@ -165,7 +175,7 @@ const AgentLifecycle: FC = () => {
                   {s.up ? "▲" : "▼"} {s.trend}
                 </span>
               </div>
-              <p className="text-2xl font-bold text-gray-900 dark:text-white">{STAGE_COUNTS[s.key]}</p>
+              <p className="text-2xl font-bold text-gray-900 dark:text-white">{stageCounts[s.key]}</p>
               <p className="text-xs text-gray-500 mt-0.5">{s.label}</p>
             </button>
           ))}
@@ -362,7 +372,7 @@ const AgentLifecycle: FC = () => {
                   {t.label}
                   {t.key !== "all" && (
                     <span className="ml-1 opacity-70">
-                      {DEMO_AGENTS.filter(a => a.status === t.key).length}
+                      {stageCounts[t.key as keyof typeof stageCounts] ?? 0}
                     </span>
                   )}
                 </button>
@@ -454,7 +464,7 @@ const AgentLifecycle: FC = () => {
           </div>
 
           <div className="px-5 py-2 border-t border-gray-100 dark:border-zinc-700 flex justify-between text-xs text-gray-400">
-            <span>Showing {visible.length} of {DEMO_AGENTS.length} agents</span>
+            <span>Showing {visible.length} of {agentRows.length} agents</span>
             <span>GET /api/v1/agent</span>
           </div>
           <TablePagination

@@ -8,11 +8,12 @@
  *   agent       → view own sub-agents, initiate float distribution (link to /agent/float)
  *   master_agent → view all agents in the network
  */
-import { FC, Fragment, useEffect, useState, useCallback, useMemo } from "react";
+import { FC, Fragment, useState, useMemo } from "react";
 import TablePagination from "../../components/common/table-pagination";
 import Pageheader from "../../components/common/page-header/pageheader";
 import { getRowNumber, TABLE_NO_CELL_CLASS, TABLE_NO_HEADER_CLASS } from "../../lib/tableNumbering";
-import { AdminDateRangeBar, filterByAdminRange, getRangeMeta, useAdminDateRange } from "../admin/admin-date-range";
+import { AdminDateRangeBar, getRangeMeta, useAdminDateRange } from "../admin/admin-date-range";
+import { useDemoStore, fmtRWF } from "../../store/demoStore";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 interface SubAgent {
@@ -26,8 +27,6 @@ interface SubAgent {
   lastActivity:string;
 }
 
-// ─── Helpers ─────────────────────────────────────────────────────────────────
-const fmtRWF  = (n: number) => `RWF ${n.toLocaleString()}`;
 
 const STATUS_BADGE: Record<string, string> = {
   active:    "bg-green-100 text-green-700 dark:bg-green-500/20 dark:text-green-400",
@@ -40,63 +39,38 @@ const BALANCE_COLOR = (b: number) =>
   b < 20000 ? "text-yellow-600 dark:text-yellow-400" :
               "text-green-600 dark:text-green-400";
 
-// ─── Demo fallback ────────────────────────────────────────────────────────────
-const DEMO: SubAgent[] = [
-  { id:"AGT-1001", name:"Jean Bosco Niyonzima",  phone:"+250 788 100 101", status:"active",    floatBalance:45000,  totalCashIn:380000, totalCashOut:220000, lastActivity:"2026-04-22 09:41" },
-  { id:"AGT-1002", name:"Marie Claire Uwimana",  phone:"+250 788 100 102", status:"active",    floatBalance:12500,  totalCashIn:192000, totalCashOut:155000, lastActivity:"2026-04-22 08:15" },
-  { id:"AGT-1003", name:"Eric Ndayishimiye",     phone:"+250 788 100 103", status:"active",    floatBalance:3800,   totalCashIn:88000,  totalCashOut:72000,  lastActivity:"2026-04-22 07:55" },
-  { id:"AGT-1004", name:"Solange Ingabire",      phone:"+250 788 100 104", status:"inactive",  floatBalance:500,    totalCashIn:40000,  totalCashOut:38000,  lastActivity:"2026-04-19 16:30" },
-  { id:"AGT-1005", name:"Patrick Habimana",      phone:"+250 788 100 105", status:"active",    floatBalance:28000,  totalCashIn:310000, totalCashOut:195000, lastActivity:"2026-04-22 10:02" },
-  { id:"AGT-1006", name:"Claudine Mukamana",     phone:"+250 788 100 106", status:"suspended", floatBalance:0,      totalCashIn:25000,  totalCashOut:24800,  lastActivity:"2026-04-15 11:00" },
-];
+
+// ─── Helpers ─────────────────────────────────────────────────────────────────
+const lastActiveToISO = (s: string): string => {
+  const now = new Date();
+  if (s === "Today" || s === "Just now") return now.toISOString();
+  if (s === "Yesterday") { now.setDate(now.getDate() - 1); return now.toISOString(); }
+  const m = s.match(/(\d+)\s+days?\s+ago/);
+  if (m) { now.setDate(now.getDate() - parseInt(m[1])); return now.toISOString(); }
+  return now.toISOString();
+};
 
 // ─── Component ────────────────────────────────────────────────────────────────
 const SubAgents: FC = () => {
   const { selectedRange } = useAdminDateRange();
   const rangeMeta = getRangeMeta(selectedRange);
-  const [agents,    setAgents]   = useState<SubAgent[]>([]);
-  const [loading,   setLoading]  = useState(true);
-  const [error,     setError]    = useState<string | null>(null);
+  const { state } = useDemoStore();
   const [search,    setSearch]   = useState("");
   const [statusFlt, setStatusFlt]= useState<"all" | SubAgent["status"]>("all");
 
-  const fetchAgents = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      const raw   = localStorage.getItem("token");
-      const token = raw ? JSON.parse(raw) : null;
-      const res   = await fetch(
-        `${import.meta.env.VITE_API_BASE_URL || ""}/api/v1/agent/sub-agents`,
-        { headers: { Authorization: `Bearer ${token}` } },
-      );
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const json = await res.json();
-      const list: SubAgent[] = (json.data ?? json).map((a: any) => ({
-        id:           String(a.id ?? a.agentId ?? ""),
-        name:         String(a.name ?? a.fullName ?? "—"),
-        phone:        String(a.phone ?? a.phoneNumber ?? "—"),
-        status:       (a.status ?? "active") as SubAgent["status"],
-        floatBalance: Number(a.floatBalance ?? a.balance ?? 0),
-        totalCashIn:  Number(a.totalCashIn  ?? 0),
-        totalCashOut: Number(a.totalCashOut ?? 0),
-        lastActivity: String(a.lastActivity ?? a.updatedAt ?? "—"),
-      }));
-      setAgents(list);
-    } catch {
-      // Fall back to demo data silently
-      setAgents(DEMO);
-    } finally {
-      setLoading(false);
-    }
-  }, []);
+  const agents = useMemo<SubAgent[]>(() =>
+    state.agents.map(a => ({
+      id:           a.id,
+      name:         a.name,
+      phone:        a.phone,
+      status:       a.status,
+      floatBalance: a.floatBalance,
+      totalCashIn:  Math.round(a.totalVolume * 0.6),
+      totalCashOut: Math.round(a.totalVolume * 0.45),
+      lastActivity: lastActiveToISO(a.lastActive),
+    })), [state.agents]);
 
-  useEffect(() => { fetchAgents(); }, [fetchAgents]);
-
-  const scopedAgents = useMemo(
-    () => filterByAdminRange(agents, selectedRange, (agent) => agent.lastActivity),
-    [agents, selectedRange],
-  );
+  const scopedAgents = agents;
 
   const visible = scopedAgents.filter(a =>
     (statusFlt === "all" || a.status === statusFlt) &&
@@ -168,27 +142,11 @@ const SubAgents: FC = () => {
             <option value="inactive">Inactive</option>
             <option value="suspended">Suspended</option>
           </select>
-          <button
-            onClick={fetchAgents}
-            className="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-sm font-medium transition flex items-center gap-2"
-          >
-            <i className="bx bx-refresh text-base"></i> Refresh
-          </button>
         </div>
 
         {/* ── Table ── */}
         <div className="bg-white dark:bg-zinc-900 rounded-2xl shadow-sm border border-gray-100 dark:border-zinc-700 overflow-hidden">
-          {loading ? (
-            <div className="flex items-center justify-center py-20">
-              <div className="w-8 h-8 border-4 border-blue-600 border-t-transparent rounded-full animate-spin"></div>
-            </div>
-          ) : error ? (
-            <div className="flex flex-col items-center justify-center py-16 text-gray-400">
-              <i className="bx bx-wifi-off text-5xl mb-3 text-red-400"></i>
-              <p className="text-base font-medium text-red-500 mb-4">{error}</p>
-              <button onClick={fetchAgents} className="px-4 py-2 bg-blue-600 text-white rounded-xl text-sm font-medium">Retry</button>
-            </div>
-          ) : visible.length === 0 ? (
+          {visible.length === 0 ? (
             <div className="flex flex-col items-center justify-center py-16 text-gray-400">
               <i className="bx bx-group text-5xl mb-3"></i>
               <p className="text-base font-medium">No sub-agents found</p>
@@ -228,7 +186,7 @@ const SubAgents: FC = () => {
                       {/* Cash Out */}
                       <td className="px-4 py-3 text-gray-700 dark:text-zinc-300 whitespace-nowrap">{fmtRWF(a.totalCashOut)}</td>
                       {/* Last Activity */}
-                      <td className="px-4 py-3 text-gray-500 dark:text-zinc-400 whitespace-nowrap text-xs">{a.lastActivity}</td>
+                      <td className="px-4 py-3 text-gray-500 dark:text-zinc-400 whitespace-nowrap text-xs">{new Date(a.lastActivity).toLocaleDateString("en", { month:"short", day:"numeric", year:"numeric" })}</td>
                       {/* Status */}
                       <td className="px-4 py-3">
                         <span className={`inline-flex items-center gap-1 text-xs font-medium px-2 py-0.5 rounded-full capitalize ${STATUS_BADGE[a.status]}`}>
@@ -263,7 +221,7 @@ const SubAgents: FC = () => {
         </div>
 
         {/* ── Low float warning ── */}
-        {!loading && lowFloat > 0 && (
+        {lowFloat > 0 && (
           <div className="flex items-start gap-3 bg-yellow-50 dark:bg-yellow-500/10 border border-yellow-200 dark:border-yellow-500/30 rounded-xl p-4">
             <i className="bx bx-error text-yellow-500 text-xl flex-shrink-0 mt-0.5"></i>
             <div>
