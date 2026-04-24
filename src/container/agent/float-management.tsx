@@ -36,7 +36,7 @@ interface RoleCaps {
 }
 
 const CAPS: Record<UserRole, RoleCaps> = {
-  agent:                { canBuy: true,  canTrust: false, canDistribute: false, canMonitor: false, defaultTab: "buy"     },
+  agent:                { canBuy: true,  canTrust: false, canDistribute: true,  canMonitor: false, defaultTab: "buy"     },
   sector_champion:      { canBuy: true,  canTrust: false, canDistribute: true,  canMonitor: true,  defaultTab: "buy"     },
   territory_coordinator:{ canBuy: true,  canTrust: false, canDistribute: true,  canMonitor: true,  defaultTab: "buy"     },
   finance:              { canBuy: false, canTrust: true,  canDistribute: true,  canMonitor: true,  defaultTab: "trust"   },
@@ -230,7 +230,7 @@ const FloatManagement: FC = () => {
         { key: "agent",    label: "Agent",            icon: "bx bx-group"   },
       ];
     }
-    // sector_champion → agents only
+    // agent / sector_champion → other agents only
     return [{ key: "agent", label: "Agent", icon: "bx bx-group" }];
   }, [role]);
 
@@ -272,7 +272,7 @@ const FloatManagement: FC = () => {
       });
     }
 
-    // "agent" type — scope by role
+    // "agent" type — scope by role, always exclude self and suspended agents
     const agents =
       role === "sector_champion"
         ? getAgentsBySector(user?.sectorId ?? state.sectors[0]?.id ?? "SEC-01")
@@ -280,14 +280,16 @@ const FloatManagement: FC = () => {
           ? getAgentsByTerritory(user?.territoryId ?? state.territories[0]?.id ?? "TER-01")
           : state.agents;
 
-    return agents.map(a => ({
-      id:           a.id,
-      name:         a.name,
-      code:         a.id,
-      subtitle:     state.sectors.find(s => s.id === a.sectorId)?.name ?? a.sectorId,
-      floatBalance: a.floatBalance,
-      status:       a.status,
-    }));
+    return agents
+      .filter(a => a.id !== myAgentRecord?.id && a.status !== "suspended")
+      .map(a => ({
+        id:           a.id,
+        name:         a.name,
+        code:         a.id,
+        subtitle:     state.sectors.find(s => s.id === a.sectorId)?.name ?? a.sectorId,
+        floatBalance: a.floatBalance,
+        status:       a.status,
+      }));
   }, [distRecipientType, role, user, state, getAgentsBySector, getAgentsByTerritory]);
 
   const [distForm, setDistForm]             = useState({ recipientId: "", amount: "", pin: "" });
@@ -387,7 +389,7 @@ const FloatManagement: FC = () => {
   const visibleTabs: { key: FloatTab; label: string; icon: string }[] = [
     ...(caps.canBuy        ? [{ key: "buy"        as FloatTab, label: "Buy Float",     icon: "bx bx-plus-circle"     }] : []),
     ...(caps.canTrust      ? [{ key: "trust"       as FloatTab, label: "Trust Account", icon: "bx bx-bank"            }] : []),
-    ...(caps.canDistribute ? [{ key: "distribute"  as FloatTab, label: "Distribute",    icon: "bx bx-transfer-alt"    }] : []),
+    ...(caps.canDistribute ? [{ key: "distribute"  as FloatTab, label: role === "agent" ? "Transfer Float" : "Distribute", icon: "bx bx-transfer-alt" }] : []),
     ...(caps.canMonitor    ? [{ key: "monitor"     as FloatTab, label: "Monitor",       icon: "bx bx-bar-chart-alt-2" }] : []),
     { key: "history" as FloatTab, label: "History", icon: "bx bx-receipt" },
   ];
@@ -733,8 +735,14 @@ const FloatManagement: FC = () => {
                 {/* ── Header + balance pill ─────────────────────────────── */}
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                   <div>
-                    <h2 className="font-semibold text-gray-800 dark:text-white">Distribute Float</h2>
-                    <p className="text-sm text-gray-400 dark:text-white/50 mt-0.5">Select who you are distributing to, then choose the recipient.</p>
+                    <h2 className="font-semibold text-gray-800 dark:text-white">
+                      {role === "agent" ? "Transfer Float to Another Agent" : "Distribute Float"}
+                    </h2>
+                    <p className="text-sm text-gray-400 dark:text-white/50 mt-0.5">
+                      {role === "agent"
+                        ? "You have excess float and want cash? Transfer your float to another agent — they give you cash in return."
+                        : "Select who you are distributing to, then choose the recipient."}
+                    </p>
                   </div>
                   <div className="flex items-center gap-3 bg-indigo-50 dark:bg-indigo-500/10 border border-indigo-100 dark:border-indigo-500/30 rounded-xl px-4 py-2.5 flex-shrink-0">
                     <i className="bx bx-wallet text-indigo-600 text-lg"></i>
@@ -933,7 +941,7 @@ const FloatManagement: FC = () => {
                             )}
                             {caps.canTrust && (
                               <button
-                                onClick={() => { setTrustTarget(a.id); setTab("trust"); }}
+                                onClick={() => setTab("trust")}
                                 className="text-xs bg-emerald-600 text-white px-2 py-1 rounded-lg font-semibold hover:bg-emerald-700 transition">
                                 Top Up
                               </button>
